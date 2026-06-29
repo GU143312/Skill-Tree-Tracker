@@ -1,0 +1,72 @@
+### 1. 基础健康检查 (验证数据库连通性)
+# 预期：200 OK，返回数据库连接成功消息
+GET http://localhost:3000/health
+
+### -----------------------------------------------------------
+### 2. 技能树管理 (Trees)
+### -----------------------------------------------------------
+
+### 2.1 创建一棵新树
+# 预期：201 Created
+POST http://localhost:3000/trees
+Content-Type: application/json
+
+{
+  "title": "Web Development Roadmap",
+  "description": "A collaborative learning path for modern web skills"
+}
+
+### 2.2 获取整棵树的结构 (包括节点和边)
+# 请替换下方的 {{treeId}} 为真实的 Tree ID
+GET http://localhost:3000/trees/9be84421-26eb-49b8-b510-38c751135b94
+
+### -----------------------------------------------------------
+### 3. 节点管理 (Nodes)
+### -----------------------------------------------------------
+
+### 3.1 创建节点 A: JavaScript
+# 预期：201 Created，请记录返回的 id
+POST http://localhost:3000/trees/9be84421-26eb-49b8-b510-38c751135b94/nodes
+Content-Type: application/json
+
+{
+  "title": "JavaScript Basics",
+  "metadata": { "difficulty": "Beginner", "tags": ["language", "core"] }
+}
+
+### 3.2 创建节点 B: React
+# 预期：201 Created，请记录返回的 id
+POST http://localhost:3000/trees/9be84421-26eb-49b8-b510-38c751135b94/nodes
+Content-Type: application/json
+
+{
+  "title": "React Hooks",
+  "metadata": { "difficulty": "Intermediate", "tags": ["frontend", "framework"] }
+}
+
+### -----------------------------------------------------------
+### 4. 依赖关系与环检测 (Edges & DAG Validation)
+### -----------------------------------------------------------
+
+### 4.1 创建合法依赖 (A -> B)
+# 意义：表示“先修 JavaScript，再修 React”
+# 请将 source 和 target 替换为你上面获取的真实节点 ID
+POST http://localhost:3000/trees/9be84421-26eb-49b8-b510-38c751135b94/edges
+Content-Type: application/json
+
+{
+  "sourceNodeId": "21f62114-e097-4bd3-b459-e6f86b354d3b",
+  "targetNodeId": "9be84421-26eb-49b8-b510-38c751135b94"
+}
+
+### 4.2 【关键测试】尝试创建环路依赖 (B -> A)
+# 意义：验证服务端是否能拦截非法的循环依赖 [cite: 37, 290]
+# 预期：400 Bad Request
+# 错误消息应包含：Circular dependency detected
+POST http://localhost:3000/trees/b9a41cc2-d7d2-4ecc-abd1-304c999af55d/edges
+Content-Type: application/json
+
+{
+  "sourceNodeId": "9be84421-26eb-49b8-b510-38c751135b94",
+  "targetNodeId": "21f62114-e097-4bd3-b459-e6f86b354d3b"
+}

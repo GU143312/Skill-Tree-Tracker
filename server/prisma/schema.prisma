@@ -1,0 +1,168 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  displayName  String    @map("name")
+  role         String    @default("student")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  trees        Tree[]
+  courses      Course[]
+  studentCoursePermissions CourseStudentPermission[] @relation("StudentCoursePermissions")
+
+  @@index([email])
+}
+
+model Tree {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  ownerUserId String?  @map("ownerId")
+  owner       User?    @relation(fields: [ownerUserId], references: [id])
+  isPublic    Boolean  @default(true)
+  treeType    String   @default("official")
+  courseId    String?
+  course      Course?  @relation("CourseTrees", fields: [courseId], references: [id], onDelete: Cascade)
+  parentTreeId String?
+  parentTree   Tree?   @relation("TreeForks", fields: [parentTreeId], references: [id])
+  childTrees   Tree[]  @relation("TreeForks")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  nodes       Node[]
+  edges       Edge[]
+  officialForCourse Course? @relation("OfficialTree")
+
+  @@index([isPublic])
+  @@index([ownerUserId])
+  @@index([courseId])
+  @@index([parentTreeId])
+  @@unique([courseId, ownerUserId, treeType])
+}
+
+model Course {
+  id             String       @id @default(uuid())
+  title          String
+  description    String?
+  ownerUserId    String
+  owner          User         @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  officialTreeId String       @unique
+  officialTree   Tree         @relation("OfficialTree", fields: [officialTreeId], references: [id], onDelete: Cascade)
+  status         String       @default("draft")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  trees          Tree[]       @relation("CourseTrees")
+  studentPermissions CourseStudentPermission[]
+}
+
+model CourseStudentPermission {
+  id                  String   @id @default(cuid())
+  courseId            String
+  course              Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  studentUserId       String
+  student             User     @relation("StudentCoursePermissions", fields: [studentUserId], references: [id], onDelete: Cascade)
+  canEditOfficialTree Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([courseId, studentUserId])
+  @@index([studentUserId])
+}
+
+model Node {
+  id          String   @id @default(uuid())
+  title       String
+  metadata    Json?
+  treeId      String
+  tree        Tree     @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  sourceEdges Edge[]   @relation("SourceNode")
+  targetEdges Edge[]   @relation("TargetNode")
+  assessmentQuestions AssessmentQuestion[]
+  assessmentAttempts  AssessmentAttempt[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Edge {
+  id           String   @id @default(uuid())
+  treeId       String
+  tree         Tree     @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  sourceNodeId String
+  sourceNode   Node     @relation("SourceNode", fields: [sourceNodeId], references: [id], onDelete: Cascade)
+  targetNodeId String
+  targetNode   Node     @relation("TargetNode", fields: [targetNodeId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+
+  @@unique([sourceNodeId, targetNodeId])
+
+  @@index([treeId, sourceNodeId])
+  @@index([treeId, targetNodeId])
+}
+
+model Document {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  data      Bytes
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AssessmentQuestion {
+  id                 String   @id @default(cuid())
+  nodeId             String
+  node               Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  prompt             String
+  options            Json
+  correctOptionIndex Int
+  difficulty         String
+  status             String
+  generationMode     String
+  createdBy          String
+  approvedBy         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  attempts           AssessmentAttempt[]
+
+  @@index([nodeId])
+}
+
+model AssessmentAttempt {
+  id                 String   @id @default(cuid())
+  nodeId             String
+  node               Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  questionId         String
+  question           AssessmentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId             String
+  selectedOptionIndex Int
+  isCorrect          Boolean
+  status             String
+  createdAt          DateTime @default(now())
+
+  @@index([nodeId])
+  @@index([questionId])
+}
+
+model SkillTreeDraft {
+  id            String   @id @default(cuid())
+  topic         String
+  difficulty    String
+  durationWeeks Int
+  createdBy     String
+  nodes         Json
+  edges         Json
+  generationMode String
+  warning       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}

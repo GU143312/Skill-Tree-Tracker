@@ -1,0 +1,30 @@
+services:
+  # PostgreSQL database for local development and tests.
+  db:
+    image: postgres:15
+    container_name: skill-tree-db
+    restart: always
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: skill_tree_dev
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # Optional PgAdmin UI for inspecting the local database.
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: skill-tree-pgadmin
+    restart: always
+    ports:
+      - "8080:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: password123
+    depends_on:
+      - db
+
+volumes:
+  postgres_data:
