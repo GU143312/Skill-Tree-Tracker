@@ -20,6 +20,15 @@ describe('Legacy upgrade in an isolated PostgreSQL schema', () => {
           await client.query(
             readFileSync(join(__dirname, 'fixtures/legacy.sql'), 'utf8'),
           );
+        if (version === '20261227020000_study_and_classroom') {
+          await client.query(`INSERT INTO "CourseStudentPermission"
+            (id, "courseId", "studentUserId", "canEditOfficialTree", "updatedAt")
+            VALUES ('member', 'taught', 'learner', true, now())`);
+          await client.query(`INSERT INTO "TreeSnapshot"
+            (id, "treeId", revision, name, "createdBy", data)
+            VALUES ('version', 'migration-test', 1, 'Before', 'teacher',
+              '{"nodes":[{"id":"old1","title":"Known","quizVersion":1}],"edges":[]}')`);
+        }
         await client.query(
           readFileSync(join(root, version, 'migration.sql'), 'utf8'),
         );
@@ -38,11 +47,41 @@ describe('Legacy upgrade in an isolated PostgreSQL schema', () => {
           .rows,
       ).toEqual([{ id: 'old1' }]);
       expect(
-        (await client.query('SELECT id,status FROM "Course" ORDER BY id')).rows,
+        (
+          await client.query(
+            'SELECT id,status,audience FROM "Course" ORDER BY id',
+          )
+        ).rows,
       ).toEqual([
-        { id: 'draft', status: 'draft' },
-        { id: 'taught', status: 'published' },
+        { id: 'draft', status: 'draft', audience: 'open' },
+        { id: 'taught', status: 'published', audience: 'open' },
       ]);
+      expect(
+        (
+          await client.query(
+            'SELECT "studentUserId","groupId","canEditOfficialTree" FROM "CourseStudentPermission"',
+          )
+        ).rows,
+      ).toEqual([
+        { studentUserId: 'learner', groupId: null, canEditOfficialTree: true },
+      ]);
+      expect(
+        (await client.query('SELECT data FROM "TreeSnapshot"')).rows,
+      ).toEqual([
+        {
+          data: {
+            nodes: [{ id: 'old1', title: 'Known', quizVersion: 1 }],
+            edges: [],
+          },
+        },
+      ]);
+      expect(
+        (
+          await client.query(
+            'SELECT id FROM "AssessmentQuestion" WHERE hint IS NULL AND explanation IS NULL',
+          )
+        ).rowCount,
+      ).toBe(4);
       expect(
         (await client.query('SELECT id FROM "Tree" WHERE "isPublic"')).rows,
       ).toEqual([{ id: 'migration-test' }]);

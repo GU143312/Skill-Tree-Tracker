@@ -22,6 +22,8 @@ import {
   learningStates,
   lockGraph,
 } from './graph-state';
+import { recentLessons, recommend } from '../learning/recommendation';
+import { previewOutline, readOutline } from './outline';
 import { layoutDraft } from './layout';
 import { parseNodeInput, type NodePatch } from './node-input';
 import {
@@ -82,6 +84,7 @@ export class TreeService {
           include: {
             ...graphAccess(user.userId),
             ...learnerInclude(user.userId),
+            goals: { where: { userId: user.userId }, select: { nodeId: true } },
           },
         });
         if (!tree) throw new NotFoundException('Tree not found.');
@@ -89,6 +92,18 @@ export class TreeService {
           throw new ForbiddenException('You do not have access to this tree.');
         const states = learningStates(tree.nodes, tree.edges);
         const editable = canEdit(user, tree);
+        const guidance =
+          user.role === 'student'
+            ? recommend(
+                tree.nodes,
+                tree.edges,
+                states,
+                tree.goals?.[0]?.nodeId,
+                tree.nodes.length
+                  ? await recentLessons(tx, id, user.userId)
+                  : new Map<string, number>(),
+              )
+            : undefined;
         return {
           id: tree.id,
           title: tree.title,
@@ -102,6 +117,7 @@ export class TreeService {
           updatedAt: tree.updatedAt,
           createdAt: tree.createdAt,
           accessMode: editable ? 'editable' : 'readonly',
+          guidance,
           edges: tree.edges,
           nodes: tree.nodes.map((n) => {
             const state = states.get(n.id)!;
@@ -418,12 +434,40 @@ export class TreeService {
     return this.getTree(user, treeId);
   }
 
+  async previewDraft(
+    user: AuthUser,
+    treeId: string,
+    draftId: string,
+    edits?: unknown,
+  ) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const tree = await this.access(tx, user, treeId);
+        if (tree.ownerUserId !== user.userId || user.role !== 'teacher')
+          throw new ForbiddenException();
+        const report = await previewOutline(
+          tx,
+          treeId,
+          user.userId,
+          draftId,
+          edits,
+        );
+        return {
+          ...report,
+          impact: { ...report.impact, revision: tree.revision },
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   async importDraft(
     user: AuthUser,
     treeId: string,
     draftId: string,
     mode: 'append' | 'replace',
     expectedRevision?: number,
+    edits?: unknown,
   ) {
     if (mode === 'replace' && !Number.isInteger(expectedRevision))
       throw new BadRequestException(
@@ -437,15 +481,7 @@ export class TreeService {
       async (tx, tree) => {
         if (tree.ownerUserId !== user.userId || user.role !== 'teacher')
           throw new ForbiddenException();
-        const draft = await tx.skillTreeDraft.findUnique({
-          where: { id: draftId },
-        });
-        if (!draft)
-          throw new NotFoundException(
-            `Skill tree draft ${draftId} was not found.`,
-          );
-        if (draft.createdBy !== user.userId)
-          throw new ForbiddenException('This draft belongs to another author.');
+        const draft = await readOutline(tx, user.userId, draftId, edits);
         const existing =
           mode === 'append'
             ? await tx.node.findMany({

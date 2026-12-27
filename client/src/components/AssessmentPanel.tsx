@@ -8,6 +8,8 @@ import type {
   Answer,
   SelectedNode,
 } from '../features/assessment/types';
+import { useConfirmChanges } from '../features/graph/changes';
+import Practice from '../features/assessment/Practice';
 import ManualEditor from '../features/assessment/ManualEditor';
 
 type Props = {
@@ -15,6 +17,8 @@ type Props = {
   authToken: string;
   currentUser: AuthUser;
   node: SelectedNode | null;
+  focusQuestion?: string;
+  review?: boolean;
   onAuthError?: (message: string) => void;
   onChanged?: (shared: boolean) => Promise<void>;
   onComplete?: () => Promise<void>;
@@ -38,6 +42,8 @@ function Questions({
   authToken,
   currentUser,
   node,
+  focusQuestion,
+  review,
   onChanged,
   onComplete,
   onAuthError,
@@ -59,6 +65,12 @@ function Questions({
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [feedback, setFeedback] = useState<Record<string, boolean>>({});
   const [completed, setCompleted] = useState(false);
+  const confirmChanges = useConfirmChanges();
+  const [editing, setEditing] = useState<{
+    id: string;
+    updatedAt?: string;
+    values: QuestionInput;
+  }>();
   const [manual, setManual] = useState(false);
   const [count, setCount] = useState(3);
   const [fallback, setFallback] = useState(1);
@@ -66,6 +78,15 @@ function Questions({
   const request = useRef(0);
   const retry = useRef<{ payload: string; id: string } | null>(null);
   const active = questions.filter((q) => !q.pending && q.status === 'approved');
+  if (focusQuestion)
+    active.sort(
+      (a, b) => Number(b.id === focusQuestion) - Number(a.id === focusQuestion),
+    );
+  const focusRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (ready && focusQuestion && !review)
+      focusRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [ready, focusQuestion, review]);
   const pending = questions.filter((q) => q.pending || q.status === 'draft');
   const mastered = !teacher && (completed || node.status === 'mastered');
   const locked = !teacher && node.status === 'locked';
@@ -76,6 +97,14 @@ function Questions({
         const result = await http<Question[]>(path, 'GET', undefined, signal);
         if (!signal?.aborted && request.current === seq) {
           setQuestions(result);
+          setEditing((previous) =>
+            previous &&
+            result.some(
+              (q) => q.id === previous.id && q.status === 'draft' && q.pending,
+            )
+              ? previous
+              : undefined,
+          );
           setReady(true);
           setError('');
         }
@@ -149,12 +178,56 @@ function Questions({
       await afterWrite(true);
     });
   }
+  function edit(q: Question) {
+    const {
+      prompt,
+      options,
+      difficulty,
+      correctOptionIndex,
+      hint,
+      explanation,
+    } = q;
+    if (correctOptionIndex === undefined) return;
+    setEditing({
+      id: q.id,
+      updatedAt: q.updatedAt,
+      values: {
+        prompt,
+        options,
+        difficulty,
+        correctOptionIndex,
+        hint,
+        explanation,
+      },
+    });
+  }
+  function revise(values: QuestionInput) {
+    if (!editing) return;
+    void run(async () => {
+      const updated = await http<Question>(path + '/' + editing.id, 'PATCH', {
+        ...values,
+        expectedUpdatedAt: editing.updatedAt,
+      });
+      ++request.current;
+      setEditing(undefined);
+      setQuestions((list) =>
+        list.map((q) => (q.id === updated.id ? updated : q)),
+      );
+      setMessage(
+        t(
+          '草稿修改已保存，请核对后审批。',
+          'Draft saved. Review before approving.',
+        ),
+      );
+      await afterWrite(true);
+    });
+  }
   function approve(q: Question) {
     void run(async () => {
       const updated = await http<Question>(
         path + '/' + q.id + '/approve',
         'POST',
-        {},
+        { expectedUpdatedAt: q.updatedAt },
       );
       ++request.current;
       if (updated.pending)
@@ -229,9 +302,19 @@ function Questions({
         selectedOptionIndex: choice,
       });
       setFeedback((v) => ({ ...v, [q.id]: result.isCorrect }));
+      if (!teacher && !result.isCorrect)
+        setQuestions((list) =>
+          list.map((x) =>
+            x.id === q.id ? { ...x, retry: true, hint: result.hint } : x,
+          ),
+        );
       if (!teacher && result.isCorrect) {
         setQuestions((list) =>
-          list.map((x) => (x.id === q.id ? { ...x, passed: true } : x)),
+          list.map((x) =>
+            x.id === q.id
+              ? { ...x, passed: true, explanation: result.explanation }
+              : x,
+          ),
         );
         if (result.nodeStatus === 'mastered') {
           setCompleted(true);
@@ -245,8 +328,28 @@ function Questions({
   }
   function card(q: Question, i: number, draft: boolean) {
     const done = !teacher && q.passed;
+    if (draft && editing?.id === q.id)
+      return (
+        <ManualEditor
+          key={q.id}
+          hasActive={false}
+          draft={editing.values}
+          busy={busy}
+          save={(items) => revise(items[0])}
+          cancel={() => {
+            if (confirmChanges('questions')) setEditing(undefined);
+          }}
+        />
+      );
+    const retry = !teacher && !done && q.retry;
     return (
-      <article className="question stack" key={q.id}>
+      <article
+        className={
+          'question stack' + (focusQuestion === q.id ? ' focus-question' : '')
+        }
+        key={q.id}
+        ref={focusQuestion === q.id ? focusRef : undefined}
+      >
         <div className="row spread">
           <strong>
             {i + 1}. {q.prompt}
@@ -255,6 +358,12 @@ function Questions({
             <span className="badge positive">{t('已通过', 'Passed')}</span>
           )}
         </div>
+        {retry && feedback[q.id] === undefined && (
+          <p className="warning">
+            {t('上次未答对，再试一次。', 'Try this question again. ')}
+            {q.hint}
+          </p>
+        )}
         {q.options.map((option, index) => (
           <label
             className={'choice' + (selected[q.id] === index ? ' selected' : '')}
@@ -274,13 +383,18 @@ function Questions({
           </label>
         ))}
         {draft && q.status === 'draft' && (
-          <button
-            disabled={busy}
-            className="primary"
-            onClick={() => approve(q)}
-          >
-            {t('审批通过', 'Approve')}
-          </button>
+          <div className="actions">
+            <button disabled={busy || !!editing} onClick={() => edit(q)}>
+              {t('修改草稿', 'Edit draft')}
+            </button>
+            <button
+              disabled={busy || !!editing}
+              className="primary"
+              onClick={() => approve(q)}
+            >
+              {t('审批通过', 'Approve')}
+            </button>
+          </div>
         )}
         {draft && q.status === 'approved' && (
           <small>
@@ -301,11 +415,22 @@ function Questions({
               : t('提交答案', 'Submit answer')}
           </button>
         )}
+        {teacher && q.hint && (
+          <small>
+            {t('提示', 'Hint')} · {q.hint}
+          </small>
+        )}
+        {(done || teacher) && q.explanation && (
+          <p className="muted">
+            {t('解析', 'Explanation')} · {q.explanation}
+          </p>
+        )}
         {feedback[q.id] !== undefined && (
           <p role="status" className={feedback[q.id] ? 'ok' : 'warning'}>
             {feedback[q.id]
               ? t('回答正确', 'Correct')
-              : t(
+              : q.hint ||
+                t(
                   '再试一次。先回顾知识点说明和先修内容。',
                   'Try again after reviewing the lesson and its prerequisites.',
                 )}
@@ -343,7 +468,7 @@ function Questions({
                 <b>
                   {t('待发布题组', 'Pending edition')} · v{pending[0]?.version}
                 </b>
-                <button disabled={busy} onClick={discard}>
+                <button disabled={busy || !!editing} onClick={discard}>
                   {t('放弃草稿', 'Discard draft')}
                 </button>
               </div>
@@ -381,7 +506,11 @@ function Questions({
                 <input
                   type="checkbox"
                   checked={manual}
-                  onChange={(e) => setManual(e.target.checked)}
+                  disabled={busy}
+                  onChange={(e) => {
+                    if (e.target.checked || confirmChanges('questions'))
+                      setManual(e.target.checked);
+                  }}
                 />
                 {t('老师手动编辑题目', 'Write questions manually')}
               </label>
@@ -481,11 +610,29 @@ function Questions({
           )}
         </p>
       ) : mastered ? (
-        <p className="ok">
-          {t('该节点已掌握，无需重复作答。', 'Mastered. No retake needed.')}
-        </p>
+        <>
+          <p className="ok" role="status">
+            {t('该节点已掌握，无需重复作答。', 'Mastered. No retake needed.')}
+          </p>
+          {active
+            .filter((q) => q.explanation && q.passed)
+            .map((q) => (
+              <div key={q.id} className="muted">
+                <b>{q.prompt}</b>
+                <p>{q.explanation}</p>
+              </div>
+            ))}
+        </>
       ) : (
         active.map((q, i) => card(q, i, false))
+      )}
+      {!teacher && !locked && active.some((q) => mastered || q.passed) && (
+        <Practice
+          http={http}
+          path={path}
+          items={active.filter((q) => mastered || q.passed)}
+          initial={review ? focusQuestion : undefined}
+        />
       )}
       {!locked &&
         !mastered &&

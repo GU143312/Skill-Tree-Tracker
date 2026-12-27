@@ -1,53 +1,63 @@
 # Skill Tree Tracker
 
-[简体中文](README.zh-CN.md) · [Releases](docs/releases/v1.1.md) · [Verification](docs/verification.md) · [CI](.github/workflows/ci.yml)
+[简体中文](README.zh-CN.md) · [v1.2 release notes](docs/releases/v1.2.md) · [Verification and upgrades](docs/verification.md) · [Development guide](docs/architecture.md)
 
-Skill Tree Tracker turns a course into a map of lessons and prerequisites. Teachers arrange the map and publish quizzes. Learners can see what to study next and which prerequisites are still missing. Everyone follows the same course with an individual record.
+Skill Tree Tracker turns a course into a map of lessons and prerequisites. Choose a goal to see what you can study next. Teachers can plan lessons, review questions and see which concepts are holding a class back.
 
-## Version 1.1
+![A student revisits a missed question on a six-lesson Python skill tree](docs/images/en-graph.png)
 
-- **Learn at your own pace.** A lesson opens when every prerequisite is complete. Pass every current question or mark an unassessed lesson complete. An instructor can pause a lesson.
-- **Edit together.** Use the graph or a searchable list. Drag to move, undo or redo a move, or edit text independently. Read-only layout changes stay in the current view.
-- **Publish deliberately.** Start in draft, publish to students, then archive. Author a batch of questions or review generated examples. A replacement goes live after the final approval. Choose whether prior mastery carries over.
-- **Recover a course.** Preview an outline and its impact before appending or replacing. Restore a named version or an automatic checkpoint. Quiz history remains linked to the original lessons.
+## What you can do in v1.2
+
+| As a learner | As a teacher |
+| --- | --- |
+| Resume a lesson, follow a goal and jump to missing prerequisites. Use the keyboard-friendly list or the map. | Build a course, publish it to all students or limit it to a roster. Organise classes and set target dates. |
+| Retry a missed question with a hint. Review the explanation after passing and practise again without changing your grade. | Write questions in a batch, revise generated drafts and publish a complete edition. Decide whether a new edition requires a retake. |
+| Keep private notes and bookmarks. Fork the course structure into an editable personal plan with separate progress. | Compare classes and saved editions, inspect common wrong answers and download a UTF-8 grade report. |
+
+The [v1.1 update](docs/releases/v1.1.md) introduced individual mastery, recoverable course versions and coordinated editing. The map is shared. Grades, notes and study goals belong to one account. Moving a lesson as a read-only viewer changes just that view.
+
+[Learning home](docs/images/en-learning.png) · [Class report](docs/images/en-teaching.png) · [Mobile lesson](docs/images/en-lesson.png)
 
 ## Local setup
 
-Use Node.js 24, npm and PostgreSQL 15. Docker Compose is optional. The client, API and local templates work without hosted services or model keys.
+Use Node.js 24, npm and PostgreSQL 15. Docker Compose is optional. The application works locally with both model keys empty. Installation needs the packages in the lockfiles.
 
-```sh
-npm run setup
-docker compose up -d db
-```
-
-Copy [server/.env.example](server/.env.example) to `server/.env`. With an existing PostgreSQL instance, skip Docker and set `DATABASE_URL` to your database. The client uses [local defaults](client/.env.example). Wait for PostgreSQL to be ready.
+1. From the repository root, run `npm run setup`. It installs the root, server and client packages and generates Prisma Client.
+2. Copy [server/.env.example](server/.env.example) to `server/.env`. Leave any existing local configuration in place. For a new database matching the example, run `docker compose up -d db`. If you already have PostgreSQL, set `DATABASE_URL` to your development database.
+3. Once the database is ready, run the following in the first terminal. For an existing database, read the [upgrade guide](docs/verification.md#upgrading-an-existing-database) before migrating and skip demo seeding.
 
 ```sh
 npm run db:migrate
 npm run db:seed
+npm run db:classroom
 npm run dev:server
 ```
 
-In a second terminal, run `npm run dev:client`. Open [the app](http://127.0.0.1:5173). Check [API health](http://127.0.0.1:3001/health) and [collaboration](http://127.0.0.1:3001/collab) separately. Set a private, persistent `JWT_SECRET` to keep logins across restarts. The development fallback lasts for one server process.
+4. Run `npm run dev:client` in a second terminal and open [Skill Tree Tracker](http://127.0.0.1:5173). Check [database readiness](http://127.0.0.1:3001/health) and [collaboration status](http://127.0.0.1:3001/collab) if needed.
 
-### Try the sample course
+The [client defaults](client/.env.example) connect to the local API and its WebSocket endpoint. Set a private, stable `JWT_SECRET` in the server environment to keep sessions across restarts. Development uses a temporary key when it is blank.
 
-The optional seed creates **Web Development Bootcamp** with six lessons. Existing accounts and courses are left intact. Use a fresh development database for these demo credentials.
+## Try both roles
 
-| Role | Email | Password |
+The optional `db:seed` step adds a six-lesson Web Development Bootcamp. The optional `db:classroom` step adds two more courses, including a Python class with synthetic results. Run `npm run db:classroom -- --zh` **instead of** the English sample command for Chinese lessons. The first run determines the sample language. Rerunning leaves existing work intact.
+
+| Local demo account | Email | Password |
 | --- | --- | --- |
 | Teacher | `teacher@example.com` | `teacher123` |
 | Student | `student@example.com` | `student123` |
 
-Open separate browser profiles. Complete React Basics as the student and check that only that learner advances. As the teacher, save a version before editing the course outline. Unconfigured question and outline generators return local examples for review.
+Open separate browser profiles for the two roles. In **Data analysis with Python**, start with the teacher’s **Manage** view. The sample has 8 learners, 7 started, 2 finished and 22 correct first tries out of 31. As the student, retry **Group & aggregate**, then practise the corrected question. Refresh the teacher report to see the extra graded attempt and the unchanged first-try count.
 
-## Development
+Local outline and quiz templates are examples for teachers to revise. Preview the schedule, prerequisites and affected content before importing. Replacing a tree saves a checkpoint and keeps earlier attempts associated with the original lessons.
 
-| Path | Purpose |
+## Repository map
+
+| Path | What lives here |
 | --- | --- |
-| [client/](client/) | React, TypeScript, Vite and React Flow |
-| [server/](server/) | NestJS HTTP API, Prisma, PostgreSQL and Hocuspocus |
-| [tests/browser/](tests/browser/) | Multi-session regression tests in Chrome |
-| [docs/](docs/) | [Verification](docs/verification.md), [version notes](docs/releases/v1.1.md) and [historical material](docs/archive/) |
+| [client/](client/) | React, TypeScript, Vite and React Flow. Features are grouped by workflow. |
+| [server/](server/) | NestJS, Prisma, PostgreSQL, Hocuspocus and local sample data |
+| [tests/browser/](tests/browser/) | Production-client workflows in isolated browser sessions |
+| [docs/](docs/) | [Architecture](docs/architecture.md), [verification](docs/verification.md), [release history](docs/releases/) and [historical material](docs/archive/) |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | Checks for pull requests and the main branch |
 
-Run `npm run lint`, `npm test` and `npm run build` at the root. Use a disposable database for [integration and browser tests](docs/verification.md). See the [upgrade procedure](docs/verification.md#upgrading-an-existing-database) before migrating an existing course. No public service or live AI provider is required for these checks.
+Run `npm run lint`, `npm test` and `npm run build` from the root. The [test guide](docs/verification.md) covers the separate test database, browser journeys, collaboration checks and `npm run benchmark:learning`. No external model or hosted deployment is required.

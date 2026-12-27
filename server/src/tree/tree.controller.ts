@@ -24,6 +24,7 @@ type CreateTreeBody = {
 
 type ImportDraftBody = {
   draftId?: string;
+  edits?: unknown;
   expectedRevision?: number;
   mode?: 'append' | 'replace';
 };
@@ -161,6 +162,20 @@ export class TreeController {
     return this.treeService.deleteEdge(req.user!, treeId, edgeId);
   }
 
+  @Post(':id/drafts/preview')
+  previewDraft(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') treeId: string,
+    @Body() body: ImportDraftBody,
+  ) {
+    return this.treeService.previewDraft(
+      req.user!,
+      treeId,
+      body.draftId ?? '',
+      body.edits,
+    );
+  }
+
   @Post(':id/drafts/import')
   async importDraft(
     @Req() req: AuthenticatedRequest,
@@ -173,6 +188,7 @@ export class TreeController {
       body.draftId ?? '',
       body.mode ?? 'append',
       body.expectedRevision,
+      body.edits,
     );
   }
 

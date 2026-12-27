@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
@@ -18,6 +24,7 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 function installFetchMock() {
+  let removed = false;
   return vi
     .spyOn(globalThis, 'fetch')
     .mockImplementation(async (input, init) => {
@@ -56,7 +63,22 @@ function installFetchMock() {
         return jsonResponse({ message: 'Unsupported demo account' }, 400);
       }
 
+      if (url.endsWith('/learning/overview'))
+        return jsonResponse({ trees: [], mistakes: [], recent: [], saved: [] });
+      if (url.includes('/analytics'))
+        return jsonResponse({
+          roster: [],
+          groups: [],
+          versions: [],
+          students: [],
+          questions: [],
+          nodes: [],
+          summary: {},
+          groupId: null,
+          snapshotId: null,
+        });
       if (url.endsWith('/courses') && method === 'GET') {
+        if (removed) return jsonResponse([]);
         return jsonResponse([
           {
             id: 'course-1',
@@ -82,6 +104,7 @@ function installFetchMock() {
       }
 
       if (url.endsWith('/courses/course-1') && method === 'DELETE') {
+        removed = true;
         return jsonResponse({
           deletedCourseId: 'course-1',
           deletedTreeIds: ['official-tree-1'],
@@ -114,7 +137,9 @@ describe('App integration flows', () => {
       expect(screen.getByTestId('tree-workspace').textContent).toMatch(
         /官方树|Official Tree/,
       );
-      expect(screen.getByTestId('tree-workspace').textContent).toContain('readonly');
+      expect(screen.getByTestId('tree-workspace').textContent).toContain(
+        'readonly',
+      );
     });
   });
 
@@ -128,7 +153,9 @@ describe('App integration flows', () => {
 
     await screen.findByText('Software Engineering');
 
-    fireEvent.click(screen.getByText(/删除课程|Delete Course/));
+    fireEvent.click(await screen.findByText(/教学管理|^Manage$/));
+    fireEvent.click(await screen.findByText(/课程设置|^Settings$/));
+    fireEvent.click(await screen.findByText(/删除课程|Delete Course/));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -137,7 +164,8 @@ describe('App integration flows', () => {
       );
       expect(screen.queryByText('Software Engineering')).toBeNull();
     });
-    expect(screen.getByText(/还没有可显示的课程。|No courses to display yet./)).not.toBeNull();
+    expect(
+      screen.getByText(/还没有可显示的课程。|No courses to display yet./),
+    ).not.toBeNull();
   });
-
 });

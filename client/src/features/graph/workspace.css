@@ -228,3 +228,114 @@
     bottom: 10px;
   }
 }
+
+.workspace .work-tools .reading-toggle {
+  display: none;
+}
+.workspace .sidebar .list-entry {
+  justify-content: space-between;
+  text-align: left;
+}
+.workspace .goal-node > div {
+  outline: 2px solid #cb872a;
+  outline-offset: 4px;
+}
+.workspace .goal-edge .react-flow__edge-path {
+  stroke: #b08031 !important;
+  stroke-width: 3 !important;
+}
+.workspace .prereq-notice,
+.workspace .callout {
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--subtle);
+}
+.workspace .editor-block[open] summary {
+  margin-bottom: 13px;
+}
+.workspace .study-tools button {
+  padding: 7px 9px;
+}
+.workspace .focus-question {
+  background: #f2f8f3;
+  border-radius: 14px;
+  padding: 13px;
+}
+.workspace .sidebar .study-tools {
+  margin-top: 3px;
+}
+.workspace .sidebar summary {
+  color: var(--accent);
+}
+.workspace .goal-link {
+  background: #fff3d8;
+  color: #845518;
+}
+@media (max-width: 800px) {
+  .workspace .work-tools .reading-toggle {
+    display: inline-flex;
+  }
+  .workspace.reading .canvas {
+    display: none;
+  }
+  .workspace.reading .sidebar {
+    flex: 1;
+    max-height: none;
+  }
+  .workspace .sidebar .lesson-copy {
+    font-size: 16px;
+  }
+  .workspace .work-header .fill small {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+}
+
+.workspace .sidebar.stack,
+.workspace .st-quiz.stack,
+.st-quiz .question.stack {
+  gap: 12px;
+}
+.workspace .outline-week,
+.workspace .outline-impact {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.workspace .outline-week[open] summary,
+.workspace .outline-impact[open] summary {
+  margin-bottom: 9px;
+}
+.workspace .outline-impact .stack {
+  margin: 10px 0;
+}
+.workspace .outline-week summary b {
+  white-space: nowrap;
+}
+.workspace .sidebar .lesson-copy {
+  line-height: 1.72;
+}
+.workspace .sidebar .st-quiz .question button.primary {
+  min-height: 42px;
+}
+@media (max-width: 800px) {
+  .workspace .work-header h1 {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .workspace .sidebar {
+    padding-bottom: calc(42px + env(safe-area-inset-bottom));
+  }
+  .workspace .st-quiz .question.stack {
+    gap: 10px;
+  }
+  .workspace .sidebar .st-quiz .choice {
+    min-height: 44px;
+  }
+  .workspace .sidebar .study-tools button {
+    min-height: 41px;
+  }
+}

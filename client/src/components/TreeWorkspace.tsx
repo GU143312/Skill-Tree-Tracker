@@ -15,6 +15,12 @@ import Versions from '../features/graph/Versions';
 import LessonEditor from '../features/graph/LessonEditor';
 import Dependencies from '../features/graph/Dependencies';
 import OutlineImport from '../features/graph/OutlineImport';
+import {
+  WorkspaceChanges,
+  useConfirmChanges,
+  type Changes,
+} from '../features/graph/changes';
+import StudyTools from '../features/learning/StudyTools';
 import AssessmentPanel from './AssessmentPanel';
 import '../features/graph/workspace.css';
 
@@ -28,6 +34,15 @@ type Panel =
   | 'members';
 
 export default function TreeWorkspace(props: WorkspaceProps) {
+  const [changes] = useState<Changes>(() => new Set());
+  return (
+    <WorkspaceChanges.Provider value={changes}>
+      <Workspace {...props} />
+    </WorkspaceChanges.Provider>
+  );
+}
+
+function Workspace(props: WorkspaceProps) {
   const { user, course, onBack, initialNodeId } = props;
   const t = useText();
   const {
@@ -42,13 +57,15 @@ export default function TreeWorkspace(props: WorkspaceProps) {
     changed,
   } = useGraph(props);
   const [panel, setPanel] = useState<Panel>(
-    initialNodeId ? 'lesson' : 'overview',
+    props.showVersions ? 'versions' : initialNodeId ? 'lesson' : 'overview',
   );
   const [selection, setSelection] = useState(initialNodeId);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [size, setSize] = useState(380);
+  const [size, setSize] = useState(412);
+  const [expanded, setExpanded] = useState(false);
+  const confirmLeave = useConfirmChanges();
   const [canvas, setCanvas] = useState(0);
   const [list, setList] = useState(false);
   const [search, setSearch] = useState('');
@@ -56,7 +73,15 @@ export default function TreeWorkspace(props: WorkspaceProps) {
   const sidebar = useRef<HTMLElement>(null);
   const motion = useMovement(graph, http, path, changed, setFeedback);
   const teacher = user.role === 'teacher';
-  const home = <button onClick={onBack}>← {t('返回课程', 'Courses')}</button>;
+  const home = (
+    <button
+      onClick={() => {
+        if (confirmLeave()) onBack();
+      }}
+    >
+      ← {t('返回课程', 'Courses')}
+    </button>
+  );
   const notice = error || loadError;
   if (!graph)
     return (
@@ -83,6 +108,8 @@ export default function TreeWorkspace(props: WorkspaceProps) {
     panel === 'edge' ? graph.edges.find((e) => e.id === selection) : undefined;
   const mastered = graph.nodes.filter((n) => n.status === 'mastered').length;
   const available = graph.nodes.filter((n) => n.status === 'available');
+  const nextLesson = graph.guidance?.next ?? available[0];
+  const goal = graph.guidance?.goal;
   const label = (id: string) => graph.nodes.find((n) => n.id === id)?.title;
   const status = {
     available: t('可学习', 'Available'),
@@ -96,7 +123,9 @@ export default function TreeWorkspace(props: WorkspaceProps) {
     error: t('同步受限', 'Sync limited'),
     disabled: t('定时刷新', 'Polling'),
   };
-  function open(next: Panel, id?: string) {
+  function open(next: Panel, id?: string, saved = false) {
+    if (!saved && (panel !== next || selection !== id) && !confirmLeave())
+      return;
     setPanel(next);
     setSelection(id);
     setError('');
@@ -145,6 +174,7 @@ export default function TreeWorkspace(props: WorkspaceProps) {
     });
   const removed = (node: Lesson) =>
     run(async () => {
+      if (!confirmLeave()) return;
       const data = await http<Impact>(path + '/impact?nodeId=' + node.id);
       if (
         !window.confirm(
@@ -160,7 +190,7 @@ export default function TreeWorkspace(props: WorkspaceProps) {
         path + '/nodes/' + node.id + '?revision=' + data.revision,
         'DELETE',
       );
-      select();
+      open('overview', undefined, true);
       await changed();
       motion.clear();
       setFeedback(t('已移至版本历史。', 'Saved in version history.'));
@@ -169,7 +199,7 @@ export default function TreeWorkspace(props: WorkspaceProps) {
     await changed();
     motion.clear();
     setCanvas((v) => v + 1);
-    select();
+    open('overview', undefined, true);
     setFeedback(t('技能树已更新。', 'Tree updated.'));
   }
   function lessonList(items: Lesson[]) {
@@ -183,7 +213,10 @@ export default function TreeWorkspace(props: WorkspaceProps) {
             onClick={() => select(item.id)}
           >
             <span className="fill">
-              <b>{item.title}</b>
+              <b>
+                {goal?.id === item.id ? '◎ ' : ''}
+                {item.title}
+              </b>
               {item.metadata.subtitle && (
                 <small>{item.metadata.subtitle}</small>
               )}
@@ -213,11 +246,11 @@ export default function TreeWorkspace(props: WorkspaceProps) {
     </div>
   );
   return (
-    <main className="st workspace">
+    <main className={'st workspace' + (expanded ? ' reading' : '')}>
       <header className="work-header row">
         {home}
         <div className="fill">
-          <h1>{course.title}</h1>
+          <h1 title={course.title}>{course.title}</h1>
           <small>
             {graph.treeType === 'personal'
               ? t('个人学习路径', 'Personal path')
@@ -236,8 +269,21 @@ export default function TreeWorkspace(props: WorkspaceProps) {
         <button onClick={() => void refresh()}>{t('刷新', 'Refresh')}</button>
       </header>
       <div className="work-tools actions">
-        <button aria-pressed={list} onClick={() => setList((v) => !v)}>
+        <button
+          aria-pressed={list}
+          onClick={() => {
+            setExpanded(false);
+            setList((v) => !v);
+          }}
+        >
           {list ? t('图形视图', 'Graph') : t('节点列表', 'Lessons')}
+        </button>
+        <button
+          className="reading-toggle"
+          aria-pressed={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? t('显示画布', 'Show map') : t('展开面板', 'Full panel')}
         </button>
         {editable && (
           <button className="primary" onClick={() => open('add')}>
@@ -280,10 +326,15 @@ export default function TreeWorkspace(props: WorkspaceProps) {
       </div>
       {storage?.status === 'degraded' && (
         <div className="warning">
-          {t(
-            '协作存储暂不可用，课程数据仍保存到数据库。',
-            'Collaboration storage unavailable. Lessons still save to the database.',
-          )}
+          {storage.storage === 'disconnected'
+            ? t(
+                '数据库暂不可用。请保留未保存的修改，恢复后重试。',
+                'Database connection lost. Keep your changes and retry saving after recovery.',
+              )
+            : t(
+                '协作通知暂时无法保存。请刷新以确认课程状态。',
+                'Collaboration notifications could not be saved. Refresh to check the course.',
+              )}
         </div>
       )}
       {notice ? (
@@ -400,7 +451,7 @@ export default function TreeWorkspace(props: WorkspaceProps) {
                       },
                     });
                     await changed();
-                    select(node.id);
+                    open('lesson', node.id, true);
                   })
                 }
               />
@@ -450,21 +501,7 @@ export default function TreeWorkspace(props: WorkspaceProps) {
                   {status[lesson.status]}
                 </span>
               </div>
-              {editable ? (
-                <LessonEditor
-                  lesson={lesson}
-                  teacher={teacher}
-                  busy={busy}
-                  remove={() => removed(lesson)}
-                  save={(values) =>
-                    mutate(async () => {
-                      await http(path + '/nodes/' + lesson.id, 'PATCH', values);
-                      await changed();
-                      setFeedback(t('节点信息已保存。', 'Lesson saved.'));
-                    })
-                  }
-                />
-              ) : (
+              {!teacher && (
                 <>
                   {lesson.metadata.subtitle && (
                     <b>{lesson.metadata.subtitle}</b>
@@ -472,7 +509,55 @@ export default function TreeWorkspace(props: WorkspaceProps) {
                   {lesson.metadata.description && (
                     <p className="lesson-copy">{lesson.metadata.description}</p>
                   )}
+                  <StudyTools
+                    http={http}
+                    nodeId={lesson.id}
+                    treeId={graph.id}
+                    isGoal={graph.guidance?.goal?.id === lesson.id}
+                    onChange={() => changed(false)}
+                  />
+                  {!!lesson.unmet.length && lesson.status !== 'mastered' && (
+                    <div className="prereq-notice">
+                      <b>
+                        {t('还需完成', 'Complete first')} ·{' '}
+                        {lesson.unmet.length}
+                      </b>
+                      <div className="actions">
+                        {lesson.unmet.map((id) => (
+                          <button
+                            className="link"
+                            onClick={() => select(id)}
+                            key={id}
+                          >
+                            ↖ {label(id)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </>
+              )}
+              {editable && (
+                <details className="editor-block" open={teacher || undefined}>
+                  <summary>{t('编辑节点', 'Edit lesson')}</summary>
+                  <LessonEditor
+                    lesson={lesson}
+                    teacher={teacher}
+                    busy={busy}
+                    remove={() => removed(lesson)}
+                    save={(values) =>
+                      mutate(async () => {
+                        await http(
+                          path + '/nodes/' + lesson.id,
+                          'PATCH',
+                          values,
+                        );
+                        await changed();
+                        setFeedback(t('节点信息已保存。', 'Lesson saved.'));
+                      })
+                    }
+                  />
+                </details>
               )}
               {lesson.manualLocked && (
                 <p className="warning">
@@ -482,15 +567,23 @@ export default function TreeWorkspace(props: WorkspaceProps) {
                   )}
                 </p>
               )}
-              <Dependencies
-                lesson={lesson}
-                graph={graph}
-                select={select}
-                connect={connect}
-                remove={removeEdge}
-                disabled={busy}
-              />
+              {(editable || !lesson.unmet.length) && (
+                <Dependencies
+                  lesson={lesson}
+                  graph={graph}
+                  select={select}
+                  connect={connect}
+                  remove={removeEdge}
+                  disabled={busy}
+                />
+              )}
               <AssessmentPanel
+                focusQuestion={
+                  lesson.id === initialNodeId
+                    ? props.initialQuestionId
+                    : undefined
+                }
+                review={lesson.id === initialNodeId && props.review}
                 apiBaseUrl={props.apiBaseUrl}
                 authToken={props.token}
                 currentUser={user}
@@ -511,16 +604,14 @@ export default function TreeWorkspace(props: WorkspaceProps) {
                   await changed(false);
                 }}
               />
-              {!teacher &&
-                lesson.status === 'mastered' &&
-                available.length > 0 && (
-                  <button
-                    className="primary"
-                    onClick={() => select(available[0].id)}
-                  >
-                    {t('下一节', 'Next')} → {available[0].title}
-                  </button>
-                )}
+              {!teacher && lesson.status === 'mastered' && nextLesson && (
+                <button
+                  className="primary"
+                  onClick={() => select(nextLesson.id)}
+                >
+                  {t('下一节', 'Next')} → {nextLesson.title}
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -541,16 +632,36 @@ export default function TreeWorkspace(props: WorkspaceProps) {
                       {mastered} / {graph.nodes.length}
                     </b>
                   </div>
+                  {graph.treeType === 'personal' && (
+                    <p className="callout">
+                      {t(
+                        '个人路径的完成记录仅供自己跟踪。',
+                        'Personal completions do not count toward course grades.',
+                      )}
+                    </p>
+                  )}
+                  {goal && (
+                    <button
+                      onClick={() => select(goal.id)}
+                      className="goal-link"
+                    >
+                      ◎ {goal.title} ·{' '}
+                      {goal.reached
+                        ? t('目标已完成', 'Goal reached')
+                        : goal.remaining + t(' 个节点待学', ' to go')}
+                    </button>
+                  )}
                   <progress
+                    aria-label={t('课程进度', 'Course progress')}
                     max={Math.max(graph.nodes.length, 1)}
                     value={mastered}
                   />
-                  {available.length > 0 && (
+                  {nextLesson && (
                     <button
                       className="primary"
-                      onClick={() => select(available[0].id)}
+                      onClick={() => select(nextLesson.id)}
                     >
-                      {t('继续学习', 'Continue')} → {available[0].title}
+                      {t('继续学习', 'Continue')} → {nextLesson.title}
                     </button>
                   )}
                 </>

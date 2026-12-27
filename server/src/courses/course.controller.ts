@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -14,14 +13,13 @@ import { AuthGuard } from '../auth/auth.guard';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 import { CourseService } from './course.service';
 
-type CreateCourseBody = {
-  title?: string;
-  description?: string;
-};
-
-type OfficialEditBody = {
-  canEditOfficialTree?: boolean;
-};
+import {
+  courseInput,
+  updateInput,
+  statusInput,
+  accessInput,
+  parse,
+} from './course-input';
 
 @Controller('courses')
 @UseGuards(AuthGuard)
@@ -45,9 +43,13 @@ export class CourseController {
   status(
     @Req() req: AuthenticatedRequest,
     @Param('courseId') id: string,
-    @Body() body: { status: string },
+    @Body() body: unknown,
   ) {
-    return this.courseService.setStatus(req.user!, id, body.status);
+    return this.courseService.setStatus(
+      req.user!,
+      id,
+      parse(statusInput, body).status,
+    );
   }
 
   @Delete(':courseId')
@@ -87,29 +89,27 @@ export class CourseController {
     @Req() req: AuthenticatedRequest,
     @Param('courseId') courseId: string,
     @Param('studentId') studentId: string,
-    @Body() body: OfficialEditBody,
+    @Body() body: unknown,
   ) {
     return this.courseService.setOfficialEditPermission(
       req.user!,
       courseId,
       studentId,
-      body.canEditOfficialTree === true,
+      parse(accessInput, body).canEditOfficialTree,
     );
   }
 
-  @Post()
-  async createCourse(
+  @Patch(':courseId')
+  update(
     @Req() req: AuthenticatedRequest,
-    @Body() body: CreateCourseBody,
+    @Param('courseId') id: string,
+    @Body() body: unknown,
   ) {
-    const title = body.title?.trim();
-    if (!title) {
-      throw new BadRequestException('Course title is required.');
-    }
+    return this.courseService.update(req.user!, id, parse(updateInput, body));
+  }
 
-    return this.courseService.createCourse(req.user!, {
-      title,
-      description: body.description?.trim() || undefined,
-    });
+  @Post()
+  createCourse(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.courseService.createCourse(req.user!, parse(courseInput, body));
   }
 }

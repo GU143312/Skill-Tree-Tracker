@@ -31,7 +31,9 @@ function wait(ms) {
 }
 
 function buildWsUrl(port) {
-  const normalizedPath = collabPath.startsWith('/') ? collabPath : `/${collabPath}`;
+  const normalizedPath = collabPath.startsWith('/')
+    ? collabPath
+    : `/${collabPath}`;
   return `ws://${wsHost}:${port}${normalizedPath}`;
 }
 
@@ -205,12 +207,21 @@ async function stopServer(child) {
 }
 
 async function startIsolatedServer({ httpPort, wsUrl }) {
+  const target = process.env.TEST_DATABASE_URL;
+  if (!target)
+    throw new Error(
+      'Set TEST_DATABASE_URL to a disposable collaboration database.',
+    );
   const child = startServer({
+    DATABASE_URL: target,
+    ENABLE_DEMO_SEED: 'false',
+    GEMINI_API_KEY: '',
+    ANTHROPIC_API_KEY: '',
     PORT: String(httpPort),
-    HOST:'127.0.0.1',
-    COLLAB_TEST_MODE:'true',
-    DISABLE_HOCUSPOCUS:'false',
-    NODE_ENV:'test',
+    HOST: '127.0.0.1',
+    COLLAB_TEST_MODE: 'true',
+    DISABLE_HOCUSPOCUS: 'false',
+    NODE_ENV: 'test',
   });
 
   const ready = await waitForPort(wsHost, httpPort, startupTimeoutMs);
@@ -283,7 +294,9 @@ async function run() {
         console.log('COLLAB_SUITE running persistence-restart write check');
         await runNpmScript('test:yjs:write', persistenceEnv);
 
-        console.log('COLLAB_SUITE restarting backend for persistence-read check');
+        console.log(
+          'COLLAB_SUITE restarting backend for persistence-read check',
+        );
         await stopServer(ownedServer);
         ownedServer = null;
         ownedServer = await startIsolatedServer({

@@ -1,13 +1,17 @@
 import { config } from 'dotenv';
 import { resolve } from 'node:path';
 
-config({ path: resolve(__dirname, '../.env.test'), quiet: true });
-if (process.env.TEST_DATABASE_URL)
-  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-if (!process.env.DATABASE_URL)
+// Do not silently inherit a developer's normal DATABASE_URL for mutating tests.
+const settings = config({
+  path: resolve(__dirname, '../.env.test'),
+  quiet: true,
+});
+const target = process.env.TEST_DATABASE_URL || settings.parsed?.DATABASE_URL;
+if (!target)
   throw new Error(
-    'E2E needs a migrated and seeded test database. Set TEST_DATABASE_URL or use server/.env.test.',
+    'E2E needs an isolated database. Set TEST_DATABASE_URL or use server/.env.test.',
   );
+process.env.DATABASE_URL = target;
 process.env.NODE_ENV = 'test';
 process.env.DISABLE_HOCUSPOCUS = 'true';
 process.env.ENABLE_DEMO_SEED = 'false';

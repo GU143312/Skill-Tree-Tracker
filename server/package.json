@@ -1,6 +1,6 @@
 {
   "name": "skill-tree-tracker-server",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Skill Tree Tracker API",
   "private": true,
   "license": "UNLICENSED",
@@ -19,6 +19,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "benchmark:learning": "node scripts/benchmark-learning.cjs",
     "test:yjs:write": "node scripts/test-yjs-persistence.js write",
     "test:yjs:read": "node scripts/test-yjs-persistence.js read",
     "test:collab:latency": "node scripts/benchmark-collab-latency.js",
@@ -27,6 +28,7 @@
     "test:collab:suite": "node scripts/run-collab-suite.js",
     "lint:fix": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "db:migrate": "prisma migrate deploy",
+    "db:classroom": "tsx prisma/seed-classroom.ts",
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {

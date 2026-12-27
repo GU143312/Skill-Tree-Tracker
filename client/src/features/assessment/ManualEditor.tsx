@@ -1,3 +1,4 @@
+import { useUnsaved } from '../graph/changes';
 import { useState } from 'react';
 import { useText } from '../../lib/i18n';
 import type { QuestionInput } from './types';
@@ -15,13 +16,26 @@ export default function ManualEditor({
   save,
   busy,
   hasActive,
+  draft,
+  cancel,
 }: {
+  draft?: QuestionInput;
+  cancel?: () => void;
   save: (items: QuestionInput[], replace: boolean) => void;
   busy: boolean;
   hasActive: boolean;
 }) {
   const t = useText();
-  const [forms, setForms] = useState<QuestionInput[]>([blank()]);
+  const [forms, setForms] = useState<QuestionInput[]>([draft ?? blank()]);
+  useUnsaved(
+    'questions',
+    draft
+      ? forms[0] !== draft
+      : forms.some(
+          (q) =>
+            !!(q.prompt || q.options.some(Boolean) || q.hint || q.explanation),
+        ),
+  );
   const [replace, setReplace] = useState(false);
   function patch(index: number, values: Partial<QuestionInput>) {
     setForms((current) =>
@@ -36,7 +50,11 @@ export default function ManualEditor({
         save(forms, replace);
       }}
     >
-      <h4>{t('手动出题', 'Write questions')}</h4>
+      <h4>
+        {draft
+          ? t('修改草稿', 'Revise draft')
+          : t('手动出题', 'Write questions')}
+      </h4>
       {hasActive && (
         <label className="check">
           <input
@@ -101,6 +119,22 @@ export default function ManualEditor({
             <option value="medium">{t('中等', 'Medium')}</option>
             <option value="hard">{t('较难', 'Hard')}</option>
           </select>
+          <label>
+            {t('答错提示（选填）', 'Hint after a mistake (optional)')}
+            <input
+              maxLength={1000}
+              value={form.hint ?? ''}
+              onChange={(e) => patch(i, { hint: e.target.value })}
+            />
+          </label>
+          <label>
+            {t('答对解析（选填）', 'Explanation after passing (optional)')}
+            <textarea
+              maxLength={3000}
+              value={form.explanation ?? ''}
+              onChange={(e) => patch(i, { explanation: e.target.value })}
+            />
+          </label>
           {forms.length > 1 && (
             <button
               type="button"
@@ -111,24 +145,37 @@ export default function ManualEditor({
           )}
         </fieldset>
       ))}
-      <div className="actions">
-        <button
-          type="button"
-          disabled={busy || forms.length >= 40}
-          onClick={() => setForms((list) => [...list, blank()])}
-        >
-          {t('再加一题', 'Add question')}
-        </button>
-        <button className="primary" disabled={busy}>
-          {t('保存手动题目', 'Save questions')}
-        </button>
-      </div>
-      <p className="muted">
-        {t(
-          '保存后立即发布，历史作答会保留。',
-          'Saving publishes this batch. Previous attempts stay in history.',
-        )}
-      </p>
+      {draft ? (
+        <div className="actions">
+          <button className="primary" disabled={busy || forms[0] === draft}>
+            {t('保存草稿修改', 'Save draft changes')}
+          </button>
+          <button type="button" disabled={busy} onClick={cancel}>
+            {t('取消', 'Cancel')}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="actions">
+            <button
+              type="button"
+              disabled={busy || forms.length >= 40}
+              onClick={() => setForms((list) => [...list, blank()])}
+            >
+              {t('再加一题', 'Add question')}
+            </button>
+            <button className="primary" disabled={busy}>
+              {t('保存手动题目', 'Save questions')}
+            </button>
+          </div>
+          <p className="muted">
+            {t(
+              '保存后立即发布，历史作答会保留。',
+              'Saving publishes this batch. Previous attempts stay in history.',
+            )}
+          </p>
+        </>
+      )}
     </form>
   );
 }

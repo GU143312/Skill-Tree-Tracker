@@ -13,6 +13,8 @@ export type SelectedNode = {
 };
 export type QuestionInput = {
   prompt: string;
+  hint?: string;
+  explanation?: string;
   options: string[];
   correctOptionIndex: number;
   difficulty: 'easy' | 'medium' | 'hard';
@@ -26,6 +28,8 @@ export type Question = Omit<QuestionInput, 'correctOptionIndex'> & {
   generationMode: 'ai' | 'mock' | 'manual-fallback' | 'manual';
   pending?: boolean;
   passed?: boolean;
+  retry?: boolean;
+  updatedAt?: string;
   attempts?: number;
   active?: boolean;
 };
@@ -35,4 +39,7 @@ export type Answer = {
   nextAction: 'retry' | 'unlock';
   unlockedNodeIds: string[];
   preview?: boolean;
+  hint?: string;
+  explanation?: string;
+  practice?: boolean;
 };

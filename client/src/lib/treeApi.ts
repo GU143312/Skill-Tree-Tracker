@@ -28,6 +28,7 @@ export type Dependency = {
   targetNodeId: string;
 };
 export type Graph = {
+  guidance?: import('../features/learning/types').Guidance;
   id: string;
   title: string;
   revision: number;
@@ -54,6 +55,9 @@ export type WorkspaceProps = {
   treeLabel: string;
   initialAccessMode: 'readonly' | 'editable';
   initialNodeId?: string;
+  initialQuestionId?: string;
+  showVersions?: boolean;
+  review?: boolean;
   onBack: () => void;
   onAuthError: (message: string) => void;
 };

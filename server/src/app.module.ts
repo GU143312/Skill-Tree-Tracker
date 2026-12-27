@@ -1,3 +1,5 @@
+import { TeachingService } from './teaching/teaching.service';
+import { TeachingController } from './teaching/teaching.controller';
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { HealthController } from './health/health.controller';
@@ -13,6 +15,10 @@ import { AuthService } from './auth/auth.service';
 import { CollabController } from './collab/collab.controller';
 import { CourseController } from './courses/course.controller';
 import { CourseService } from './courses/course.service';
+import { RosterService } from './courses/roster.service';
+import { RosterController } from './courses/roster.controller';
+import { LearningController } from './learning/learning.controller';
+import { LearningService } from './learning/learning.service';
 import { DemoSeedService } from './demo-seed.service';
 
 //NestJS应用的根模块
@@ -25,6 +31,9 @@ import { DemoSeedService } from './demo-seed.service';
     AssessmentController,
     AuthController,
     CourseController,
+    RosterController,
+    LearningController,
+    TeachingController,
     CollabController,
   ],
   providers: [
@@ -35,6 +44,9 @@ import { DemoSeedService } from './demo-seed.service';
     AssessmentService,
     AuthService,
     CourseService,
+    RosterService,
+    LearningService,
+    TeachingService,
     DemoSeedService,
   ],
 })

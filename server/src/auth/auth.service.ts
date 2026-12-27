@@ -127,26 +127,19 @@ export class AuthService {
       throw new ConflictException('Email is already registered.');
     }
 
-    const existingByDisplayName = await this.prisma.user.findFirst({
-      where: {
-        displayName: {
-          equals: displayName,
-          mode: 'insensitive',
-        },
-      },
-    });
-    if (existingByDisplayName) {
-      throw new ConflictException('Display name is already taken.');
-    }
-
+    const passwordHash = hashPassword(password);
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          email,
-          passwordHash: hashPassword(password),
-          displayName,
-          role,
-        },
+      const user = await this.prisma.$transaction(async (tx) => {
+        // The legacy database index is case-sensitive. Serialize sign-ups
+        // for one folded name before checking it across application instances.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(lower(${displayName}), 1))`;
+        const [existing] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "User" WHERE lower(name) = lower(${displayName}) LIMIT 1`;
+        if (existing)
+          throw new ConflictException('Display name is already taken.');
+        return tx.user.create({
+          data: { email, passwordHash, displayName, role },
+        });
       });
 
       const token = signJwt(

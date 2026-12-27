@@ -7,12 +7,15 @@ import {
   Get,
   Param,
   Post,
+  Patch,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { ZodType } from 'zod';
 import {
   answerBodySchema,
+  editDraftSchema,
+  approveSchema,
   generateAssessmentBodySchema,
   generateSkillTreeBodySchema,
   manualAssessmentBodySchema,
@@ -108,6 +111,8 @@ export class AssessmentController {
       [
         {
           prompt: data.prompt,
+          hint: data.hint,
+          explanation: data.explanation,
           options: data.options,
           correctOptionIndex: data.correctOptionIndex,
           difficulty: data.difficulty ?? 'medium',
@@ -134,16 +139,46 @@ export class AssessmentController {
     );
   }
 
+  @Patch('nodes/:nodeId/assessments/:questionId')
+  reviseQuestion(
+    @Req() req: AuthenticatedRequest,
+    @Param('nodeId') nodeId: string,
+    @Param('questionId') questionId: string,
+    @Body() body: unknown,
+  ) {
+    return this.assessmentService.reviseQuestion(
+      teacher(req),
+      nodeId,
+      questionId,
+      parse(editDraftSchema, body),
+    );
+  }
   @Post('nodes/:nodeId/assessments/:questionId/approve')
   approveQuestion(
     @Req() req: AuthenticatedRequest,
     @Param('nodeId') nodeId: string,
     @Param('questionId') questionId: string,
+    @Body() body?: unknown,
   ) {
     return this.assessmentService.approveQuestion(
       teacher(req),
       nodeId,
       questionId,
+      parse(approveSchema, body ?? {}).expectedUpdatedAt,
+    );
+  }
+
+  @Post('nodes/:nodeId/assessments/practice')
+  practice(
+    @Req() req: AuthenticatedRequest,
+    @Param('nodeId') nodeId: string,
+    @Body() body: unknown,
+  ) {
+    const { questionId, selectedOptionIndex } = parse(answerBodySchema, body);
+    return this.assessmentService.evaluateAnswer(
+      req.user!,
+      { nodeId, questionId, selectedOptionIndex },
+      true,
     );
   }
 

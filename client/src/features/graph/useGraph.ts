@@ -9,6 +9,7 @@ type Presence = { userId: string; displayName: string; role: string };
 type StorageState = {
   status: 'ready' | 'degraded' | 'disabled';
   lastWriteFailed: boolean;
+  storage?: 'disabled' | 'connected' | 'disconnected';
 };
 type Connection = 'connecting' | 'synced' | 'offline' | 'error' | 'disabled';
 
@@ -34,6 +35,7 @@ export function useGraph({
   const [storage, setStorage] = useState<StorageState>();
   const request = useRef({ sequence: 0 });
   const current = useRef<Graph | null>(null);
+  const needsRefresh = useRef(false);
   const notifications = useRef<Y.Map<number> | null>(null);
   const refresh = useCallback(async () => {
     const seq = ++request.current.sequence;
@@ -44,11 +46,13 @@ export function useGraph({
         data.revision >= (current.current?.revision ?? 0)
       ) {
         current.current = data;
+        needsRefresh.current = false;
         setGraph(data);
         setLoadError('');
       }
     } catch (error) {
       if (seq === request.current.sequence) {
+        needsRefresh.current = true;
         if (error instanceof ApiError && [403, 404].includes(error.status)) {
           setGraph(null);
           current.current = null;
@@ -131,12 +135,14 @@ export function useGraph({
         );
         if (
           active &&
-          (v.revision !== current.current?.revision ||
+          (needsRefresh.current ||
+            v.revision !== current.current?.revision ||
             v.accessMode !== current.current?.accessMode)
         )
           await refresh();
       } catch (error) {
         if (!active) return;
+        needsRefresh.current = true;
         if (error instanceof ApiError && [403, 404].includes(error.status)) {
           ++request.current.sequence;
           current.current = null;

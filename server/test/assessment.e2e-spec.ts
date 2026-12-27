@@ -51,6 +51,80 @@ describe('Assessment editions and individual progress (PostgreSQL)', () => {
     await f.answer(f.alice, n, set.questions[0], 0, 400);
     expect(await f.api(f.alice, 'get', f.questions(n))).toEqual([]);
   });
+  it('lets the author revise a draft, detects stale approvals and freezes reviewed questions', async () => {
+    const n = await f.add('Revision');
+    const original = await f.manual(n, 'Original');
+    const {
+      questions: [first, second],
+    } = await generate(n);
+    const base = f.questions(n),
+      url = base + '/' + first.id;
+    const edit = {
+      ...f.item,
+      prompt: 'Edited prompt',
+      hint: 'Read again',
+      explanation: 'An example',
+      expectedUpdatedAt: first.updatedAt,
+    };
+    await f.api(f.alice, 'patch', url, edit, 403);
+    await f.api(f.teacher, 'patch', url, { ...edit, options: ['A', 'B'] }, 400);
+    const updated = await f.api<AssessmentQuestion>(
+      f.teacher,
+      'patch',
+      url,
+      edit,
+    );
+    expect(updated).toMatchObject({
+      id: first.id,
+      prompt: edit.prompt,
+      pending: true,
+      status: 'draft',
+    });
+    expect(updated.updatedAt).not.toEqual(first.updatedAt);
+    await f.api(f.teacher, 'patch', url, edit, 409);
+    await f.api(
+      f.teacher,
+      'post',
+      url + '/approve',
+      { expectedUpdatedAt: first.updatedAt },
+      409,
+    );
+    await f.api(f.teacher, 'post', url + '/approve', {
+      expectedUpdatedAt: updated.updatedAt,
+    });
+    await f.api(
+      f.teacher,
+      'patch',
+      url,
+      { ...edit, expectedUpdatedAt: updated.updatedAt },
+      409,
+    );
+    expect(await f.api(f.alice, 'get', base)).toMatchObject([
+      { id: original.id },
+    ]);
+    await approve(n, second);
+    const list = await f.api<AssessmentQuestion[]>(f.alice, 'get', base);
+    const revised = list.find((q) => q.id === first.id);
+    expect(revised?.prompt).toBe(edit.prompt);
+    expect(revised).not.toHaveProperty('hint');
+    expect(revised).not.toHaveProperty('explanation');
+    await f.answer(f.alice, n, first, 2);
+    expect(await f.api(f.alice, 'get', base)).toContainEqual(
+      expect.objectContaining({ id: first.id, hint: edit.hint, retry: true }),
+    );
+    expect(await f.api(f.bob, 'get', base)).not.toContainEqual(
+      expect.objectContaining({ hint: edit.hint }),
+    );
+    await f.answer(f.alice, n, first);
+    expect(await f.api(f.alice, 'get', base)).toContainEqual(
+      expect.objectContaining({
+        id: first.id,
+        passed: true,
+        explanation: edit.explanation,
+        retry: false,
+      }),
+    );
+  });
   it('creates approved manual questions with the teacher as author, and previews without recording a grade', async () => {
     const n = await f.add('Preview');
     const q = await f.api<AssessmentQuestion>(

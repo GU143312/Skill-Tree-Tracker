@@ -1,3 +1,4 @@
+import { useUnsaved } from './changes';
 import { useState } from 'react';
 import type { Lesson } from '../../lib/treeApi';
 import { useText } from '../../lib/i18n';
@@ -36,6 +37,15 @@ export default function LessonEditor({
   const t = useText();
   const [draft, setDraft] = useState<ReturnType<typeof initial> | null>(null);
   const values = draft ?? initial(lesson);
+  const original = initial(lesson);
+  useUnsaved(
+    'lesson',
+    !!draft &&
+      (values.title !== original.title ||
+        values.subtitle !== original.subtitle ||
+        values.description !== original.description ||
+        values.manualLocked !== original.manualLocked),
+  );
   const conflict = !!draft && lesson?.editRevision !== draft.revision;
   const patch = (change: Partial<typeof values>) =>
     setDraft({ ...values, ...change });

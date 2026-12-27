@@ -14,9 +14,25 @@ export type GraphAccess = Pick<
 > & {
   course?: {
     status: string;
+    audience?: string;
     studentPermissions?: { canEditOfficialTree: boolean }[];
   } | null;
 };
+
+// The permissions relation is always filtered to the requesting learner.
+export function publishedFor(userId: string): Prisma.CourseWhereInput {
+  return {
+    status: 'published',
+    officialTree: { isPublic: true },
+    OR: [
+      { audience: 'open' },
+      {
+        audience: 'enrolled',
+        studentPermissions: { some: { studentUserId: userId } },
+      },
+    ],
+  };
+}
 
 export function canRead(user: AuthUser, tree: GraphAccess) {
   if (tree.ownerUserId === user.userId) return true;
@@ -24,7 +40,10 @@ export function canRead(user: AuthUser, tree: GraphAccess) {
     user.role === 'student' &&
     tree.treeType === 'official' &&
     tree.isPublic &&
-    (!tree.course || tree.course.status === 'published')
+    (!tree.course ||
+      (tree.course.status === 'published' &&
+        (tree.course.audience !== 'enrolled' ||
+          Boolean(tree.course.studentPermissions?.length))))
   );
 }
 
@@ -56,6 +75,7 @@ export function graphAccess(userId: string) {
     course: {
       select: {
         status: true,
+        audience: true,
         studentPermissions: {
           where: { studentUserId: userId },
           select: { canEditOfficialTree: true },
@@ -91,7 +111,11 @@ export async function bumpGraph(tx: Prisma.TransactionClient, treeId: string) {
 
 // Resolve stable identity first, then read the current node again under the same
 // tree lock used by graph editing, publication, archiving and restoration.
-export async function lockedNode(tx: Prisma.TransactionClient, nodeId: string) {
+export async function lockedNode(
+  tx: Prisma.TransactionClient,
+  nodeId: string,
+  userId: string,
+) {
   const identity = await tx.node.findUnique({
     where: { id: nodeId },
     select: { treeId: true },
@@ -100,7 +124,7 @@ export async function lockedNode(tx: Prisma.TransactionClient, nodeId: string) {
   await lockGraph(tx, identity.treeId);
   const node = await tx.node.findUnique({
     where: { id: nodeId },
-    include: { tree: { include: { course: { select: { status: true } } } } },
+    include: { tree: { include: graphAccess(userId) } },
   });
   if (!node || node.archivedAt)
     throw new NotFoundException('Node is no longer in the current graph.');

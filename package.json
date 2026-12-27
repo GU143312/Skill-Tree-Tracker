@@ -1,6 +1,6 @@
 {
   "name": "skill-tree-tracker",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Skill Tree Tracker",
   "engines": {
@@ -9,6 +9,7 @@
   "scripts": {
     "setup": "npm ci && npm --prefix server ci && npm --prefix client ci",
     "db:migrate": "npm --prefix server run db:migrate",
+    "db:classroom": "npm --prefix server run db:classroom --",
     "db:seed": "npm --prefix server run db:seed",
     "dev:server": "npm --prefix server run start:dev",
     "dev:client": "npm --prefix client run dev",
@@ -16,6 +17,7 @@
     "test": "npm --prefix server run test:cov -- --runInBand && npm --prefix client test",
     "test:e2e": "npm --prefix server run test:e2e -- --runInBand",
     "test:collab": "npm --prefix server run test:collab:suite",
+    "benchmark:learning": "npm --prefix server run benchmark:learning",
     "test:browser": "node tests/browser/run.cjs",
     "build": "npm --prefix server run build && npm --prefix client run build"
   },

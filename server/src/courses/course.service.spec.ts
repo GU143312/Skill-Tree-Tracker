@@ -155,6 +155,13 @@ describe('CourseService', () => {
       expect.objectContaining({
         where: {
           status: 'published',
+          OR: [
+            { audience: 'open' },
+            {
+              audience: 'enrolled',
+              studentPermissions: { some: { studentUserId: 'student-1' } },
+            },
+          ],
           officialTree: {
             isPublic: true,
           },
@@ -176,6 +183,8 @@ describe('CourseService', () => {
         tree: {
           findUnique: jest.fn().mockResolvedValue({
             isPublic: true,
+            treeType: 'official',
+            ownerUserId: 'teacher-1',
             course: { status: 'published' },
           }),
           findFirst: jest.fn().mockResolvedValue({ id: 'personal-tree-1' }),
@@ -208,6 +217,14 @@ describe('CourseService', () => {
       displayName: 'Student',
       email: 'student@example.com',
     });
+    prisma.$transaction.mockImplementation((run: (tx: unknown) => unknown) =>
+      run({
+        $executeRaw: jest.fn(),
+        tree: { update: jest.fn() },
+        course: prisma.course,
+        courseStudentPermission: prisma.courseStudentPermission,
+      }),
+    );
     prisma.courseStudentPermission.upsert.mockResolvedValue({
       courseId: 'course-1',
       studentUserId: 'student-1',
@@ -251,6 +268,8 @@ describe('CourseService', () => {
           $executeRaw: jest.fn(),
           assessmentAttempt: { findFirst: jest.fn() },
           learningCompletion: { findFirst: jest.fn() },
+          lessonStudy: { findFirst: jest.fn() },
+          studyGoal: { findFirst: jest.fn() },
           tree: prisma.tree,
           document: { deleteMany: documentDeleteMany },
           course: { delete: courseDelete },

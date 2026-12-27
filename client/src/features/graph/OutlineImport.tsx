@@ -1,16 +1,20 @@
+import { useUnsaved, useConfirmChanges } from './changes';
 import { useState } from 'react';
 import { useText } from '../../lib/i18n';
 import type { Http } from '../../lib/http';
-import type { Impact } from '../../lib/treeApi';
 import { impactSummary, type Run } from './impact';
+import {
+  OutlineEditor,
+  OutlineReview,
+  type Report,
+  type Outline,
+} from './OutlineReview';
 
-type Draft = {
+type Draft = Outline & {
   id: string;
   topic: string;
   generationMode: string;
   durationWeeks: number;
-  nodes: { id: string; title: string; description: string }[];
-  edges: { sourceId: string; targetId: string }[];
 };
 type Props = {
   http: Http;
@@ -37,7 +41,22 @@ export default function OutlineImport({
   const [nodeCount, setNodeCount] = useState(6);
   const [edgeCount, setEdgeCount] = useState(5);
   const [notes, setNotes] = useState('');
-  const [impact, setImpact] = useState<Impact>();
+  const [report, setReport] = useState<Report>();
+  const [edits, setEdits] = useState<Outline>();
+  const [editing, setEditing] = useState(false);
+  useUnsaved('schedule', !!edits);
+  const confirmChanges = useConfirmChanges();
+  const impact = report?.impact;
+  const preview = async (d: Draft, changes?: Outline) => {
+    const data = await http<Report>(path + '/drafts/preview', 'POST', {
+      draftId: d.id,
+      edits: changes,
+    });
+    setDraft(d);
+    setReport(data);
+    setEdits(changes);
+    setEditing(false);
+  };
   const generate = () =>
     run(async () => {
       const data = await http<Draft>('/skill-trees/generate', 'POST', {
@@ -48,12 +67,22 @@ export default function OutlineImport({
         targetEdgeCount: edgeCount,
         extraConstraints: notes.trim() || undefined,
       });
-      setDraft(data);
-      setImpact(await http<Impact>(path + '/impact'));
+      await preview(data);
     });
   const apply = (mode: 'replace' | 'append') =>
     run(async () => {
-      if (!draft || !impact) return;
+      if (!draft || !impact || !report) return;
+      if (
+        mode === 'append' &&
+        report.duplicateTitles.length &&
+        !window.confirm(
+          t(
+            '有同名节点，仍追加一份独立副本吗？',
+            'Append independent copies of the matching lessons?',
+          ),
+        )
+      )
+        return;
       if (
         mode === 'replace' &&
         impact.nodes > 0 &&
@@ -66,6 +95,7 @@ export default function OutlineImport({
         return;
       await http(path + '/drafts/import', 'POST', {
         draftId: draft.id,
+        edits,
         mode,
         expectedRevision: impact.revision,
       });
@@ -74,7 +104,14 @@ export default function OutlineImport({
   return (
     <section className="stack">
       <h2>{t('导入课程大纲', 'Import an outline')}</h2>
-      {draft ? (
+      {draft && editing ? (
+        <OutlineEditor
+          value={edits ?? draft}
+          busy={busy}
+          cancel={() => setEditing(false)}
+          preview={(changes) => run(() => preview(draft, changes))}
+        />
+      ) : draft && report ? (
         <div className="stack">
           <h3>{draft.topic}</h3>
           {draft.generationMode === 'mock' && (
@@ -85,30 +122,13 @@ export default function OutlineImport({
               )}
             </p>
           )}
-          <p>
-            {draft.nodes.length} {t('节点', 'nodes')} · {draft.edges.length}{' '}
-            {t('依赖', 'dependencies')} · {draft.durationWeeks}{' '}
-            {t('周', 'weeks')}
-          </p>
-          {draft.nodes.map((n) => (
-            <details key={n.id}>
-              <summary>{n.title}</summary>
-              <p>{n.description}</p>
-              {draft.edges
-                .filter((e) => e.targetId === n.id)
-                .map((e) => (
-                  <small key={e.sourceId}>
-                    ← {draft.nodes.find((x) => x.id === e.sourceId)?.title}
-                  </small>
-                ))}
-            </details>
-          ))}
-          {impact && <small>{impactSummary(impact, t)}</small>}
+          <OutlineReview report={report} />
+          <button disabled={busy} onClick={() => setEditing(true)}>
+            {t('编辑节点和先修', 'Edit lessons & prerequisites')}
+          </button>
           <button
             disabled={busy}
-            onClick={() =>
-              run(async () => setImpact(await http<Impact>(path + '/impact')))
-            }
+            onClick={() => run(() => preview(draft, edits))}
           >
             {t('更新影响范围', 'Refresh impact')}
           </button>
@@ -131,8 +151,10 @@ export default function OutlineImport({
           <button
             disabled={busy}
             onClick={() => {
+              if (!confirmChanges('schedule')) return;
               setDraft(undefined);
-              setImpact(undefined);
+              setReport(undefined);
+              setEdits(undefined);
             }}
           >
             {t('返回修改', 'Revise outline')}

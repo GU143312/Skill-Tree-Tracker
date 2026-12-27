@@ -14,6 +14,11 @@ export type CourseSummary = {
   ownerUserId: string;
   status: 'draft' | 'published' | 'archived';
   myPersonalTreeId?: string | null;
+  audience?: 'open' | 'enrolled';
+  updatedAt?: string;
+  isEnrolled?: boolean;
+  myGroup?: { id: string; name: string; targetDate: string | null } | null;
+  _count?: { groups: number; studentPermissions: number };
   officialTreeId: string;
   officialTree: {
     id: string;
@@ -21,6 +26,8 @@ export type CourseSummary = {
     description?: string | null;
     isPublic: boolean;
     treeType: string;
+    revision?: number;
+    _count?: { nodes: number };
   };
   owner?: {
     id: string;

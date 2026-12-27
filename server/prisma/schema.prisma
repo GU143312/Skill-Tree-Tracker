@@ -15,6 +15,8 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  studies                  LessonStudy[]
+  goals                    StudyGoal[]
   completions              LearningCompletion[]
   trees                    Tree[]
   courses                  Course[]
@@ -40,6 +42,7 @@ model Tree {
   updatedAt    DateTime @updatedAt
 
   revision          Int            @default(0)
+  goals             StudyGoal[]
   snapshots         TreeSnapshot[]
   nodes             Node[]
   edges             Edge[]
@@ -64,22 +67,43 @@ model Course {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
+  audience           String                    @default("open")
+  groups             CourseGroup[]
   trees              Tree[]                    @relation("CourseTrees")
   studentPermissions CourseStudentPermission[]
+
+  @@index([ownerUserId, createdAt])
+  @@index([status, audience, createdAt])
+}
+
+model CourseGroup {
+  id         String                    @id @default(cuid())
+  courseId   String
+  course     Course                    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  name       String
+  targetDate DateTime?                 @db.Date
+  members    CourseStudentPermission[]
+  createdAt  DateTime                  @default(now())
+  updatedAt  DateTime                  @updatedAt
+
+  @@unique([courseId, name])
 }
 
 model CourseStudentPermission {
-  id                  String   @id @default(cuid())
+  id                  String       @id @default(cuid())
   courseId            String
-  course              Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  course              Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
   studentUserId       String
-  student             User     @relation("StudentCoursePermissions", fields: [studentUserId], references: [id], onDelete: Cascade)
-  canEditOfficialTree Boolean  @default(false)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  student             User         @relation("StudentCoursePermissions", fields: [studentUserId], references: [id], onDelete: Cascade)
+  groupId             String?
+  group               CourseGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  canEditOfficialTree Boolean      @default(false)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
 
   @@unique([courseId, studentUserId])
   @@index([studentUserId])
+  @@index([groupId])
 }
 
 model Node {
@@ -97,6 +121,8 @@ model Node {
   quizVersion         Int                  @default(1)
   pendingVersion      Int?
   keepMastery         Boolean              @default(false)
+  studies             LessonStudy[]
+  goals               StudyGoal[]
   completions         LearningCompletion[]
   assessmentQuestions AssessmentQuestion[]
   assessmentAttempts  AssessmentAttempt[]
@@ -133,6 +159,35 @@ model LearningCompletion {
   @@index([nodeId, version])
 }
 
+model LessonStudy {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nodeId     String
+  node       Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  note       String   @default("")
+  bookmarked Boolean  @default(false)
+  revision   Int      @default(0)
+  viewedAt   DateTime @default(now())
+
+  @@id([userId, nodeId])
+  @@index([userId, viewedAt])
+  @@index([nodeId])
+}
+
+model StudyGoal {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  treeId    String
+  tree      Tree     @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  nodeId    String
+  node      Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, treeId])
+  @@index([treeId])
+  @@index([nodeId])
+}
+
 model Edge {
   id           String   @id @default(uuid())
   treeId       String
@@ -163,6 +218,8 @@ model AssessmentQuestion {
   prompt             String
   options            Json
   correctOptionIndex Int
+  hint               String?
+  explanation        String?
   difficulty         String
   status             String
   generationMode     String
@@ -195,6 +252,7 @@ model AssessmentAttempt {
 
   @@index([nodeId])
   @@index([questionId])
+  @@index([questionId, userId, createdAt])
   @@index([userId, nodeId, createdAt])
 }
 

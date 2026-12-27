@@ -114,12 +114,10 @@ function samplePaletteColor(x: number, y: number): string {
   const slotNoise = clamp(fbm(x * 0.018 + 23, y * 0.018 + 71), 0, 0.9999);
   const slot = Math.floor(slotNoise * palettes[paletteIndex].length);
 
-  const nextSlotNoise = clamp(
-    fbm(x * 0.018 + 137, y * 0.018 + 191),
-    0,
-    0.9999,
+  const nextSlotNoise = clamp(fbm(x * 0.018 + 137, y * 0.018 + 191), 0, 0.9999);
+  const nextSlot = Math.floor(
+    nextSlotNoise * palettes[nextPaletteIndex].length,
   );
-  const nextSlot = Math.floor(nextSlotNoise * palettes[nextPaletteIndex].length);
 
   const colorA = palettes[paletteIndex][slot];
   const colorB = palettes[nextPaletteIndex][nextSlot];
@@ -260,7 +258,13 @@ function ParticleIntroCanvas({ text, hint, onEnter }: Props) {
         context.globalAlpha = 0.18;
         context.fillStyle = particle.color;
         context.beginPath();
-        context.arc(particle.x, particle.y, particle.size * 2.1, 0, Math.PI * 2);
+        context.arc(
+          particle.x,
+          particle.y,
+          particle.size * 2.1,
+          0,
+          Math.PI * 2,
+        );
         context.fill();
 
         context.globalAlpha = 0.48;
@@ -272,7 +276,13 @@ function ParticleIntroCanvas({ text, hint, onEnter }: Props) {
         context.globalAlpha = 0.2;
         context.fillStyle = particle.color;
         context.beginPath();
-        context.arc(particle.x, particle.y, particle.size * 0.5, 0, Math.PI * 2);
+        context.arc(
+          particle.x,
+          particle.y,
+          particle.size * 0.5,
+          0,
+          Math.PI * 2,
+        );
         context.fill();
       }
 

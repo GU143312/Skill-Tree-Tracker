@@ -24,3 +24,29 @@ Authorization: Bearer {{login.response.body.accessToken}}
 ### View the demo tree in the current user's context
 GET {{base}}/trees/tree-web-dev-official
 Authorization: Bearer {{login.response.body.accessToken}}
+
+### Teacher report, including inactive learners in the course roster
+GET {{base}}/courses/course-web-dev/analytics
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Teacher version history
+GET {{base}}/trees/tree-web-dev-official/versions
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Student demo session
+# @name learner
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "student@example.com",
+  "password": "student123"
+}
+
+### Learning home and review list
+GET {{base}}/learning/overview
+Authorization: Bearer {{learner.response.body.accessToken}}
+
+### Questions for the first lesson
+GET {{base}}/nodes/demo-0/assessments
+Authorization: Bearer {{learner.response.body.accessToken}}

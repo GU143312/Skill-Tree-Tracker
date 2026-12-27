@@ -6,7 +6,16 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { asMetadata, lockGraph } from '../tree/graph-state';
+import type { CourseUpdate } from './course-input';
+import { captureGraph } from '../tree/snapshots';
+import {
+  asMetadata,
+  lockGraph,
+  graphAccess,
+  canRead,
+  publishedFor,
+  bumpGraph,
+} from '../tree/graph-state';
 import { PrismaService } from '../prisma.service';
 import type { AuthUser } from '../auth/auth.types';
 
@@ -39,7 +48,7 @@ export class CourseService {
     );
   }
 
-  private async getOwnedCourseOrThrow(user: AuthUser, courseId: string) {
+  async getOwnedCourseOrThrow(user: AuthUser, courseId: string) {
     if (!this.isTeacher(user)) {
       throw new ForbiddenException('Only teachers can manage this course.');
     }
@@ -85,6 +94,8 @@ export class CourseService {
     ]);
 
     return {
+      isEnrolled: !!permission,
+      myGroupId: permission?.groupId ?? null,
       canEditOfficialTree: permission?.canEditOfficialTree ?? false,
       myPersonalTreeId: personalTree?.id ?? null,
     };
@@ -102,7 +113,11 @@ export class CourseService {
 
   async createCourse(
     user: AuthUser,
-    params: { title: string; description?: string },
+    params: {
+      title: string;
+      description?: string;
+      audience?: 'open' | 'enrolled';
+    },
   ) {
     await this.ensureDatabaseReady();
 
@@ -128,6 +143,7 @@ export class CourseService {
           ownerUserId: user.userId,
           officialTreeId: tree.id,
           status: 'draft',
+          ...(params.audience ? { audience: params.audience } : {}),
         },
       });
 
@@ -156,6 +172,7 @@ export class CourseService {
       return this.prisma.course.findMany({
         where: { ownerUserId: user.userId },
         include: {
+          _count: { select: { studentPermissions: true, groups: true } },
           officialTree: {
             select: {
               id: true,
@@ -163,6 +180,8 @@ export class CourseService {
               description: true,
               isPublic: true,
               treeType: true,
+              revision: true,
+              _count: { select: { nodes: { where: { archivedAt: null } } } },
             },
           },
         },
@@ -171,7 +190,7 @@ export class CourseService {
     }
 
     const courses = await this.prisma.course.findMany({
-      where: { status: 'published', officialTree: { isPublic: true } },
+      where: publishedFor(user.userId),
       include: {
         owner: { select: { id: true, displayName: true } },
         officialTree: {
@@ -185,7 +204,10 @@ export class CourseService {
         },
         studentPermissions: {
           where: { studentUserId: user.userId },
-          select: { canEditOfficialTree: true },
+          select: {
+            canEditOfficialTree: true,
+            group: { select: { id: true, name: true, targetDate: true } },
+          },
         },
         trees: {
           where: { treeType: 'personal', ownerUserId: user.userId },
@@ -198,7 +220,44 @@ export class CourseService {
       ...course,
       canEditOfficialTree: studentPermissions[0]?.canEditOfficialTree ?? false,
       myPersonalTreeId: trees[0]?.id ?? null,
+      isEnrolled: studentPermissions.length > 0,
+      myGroup: studentPermissions[0]?.group ?? null,
     }));
+  }
+
+  async update(user: AuthUser, courseId: string, input: CourseUpdate) {
+    const owned = await this.getOwnedCourseOrThrow(user, courseId);
+    return this.prisma.$transaction(async (tx) => {
+      await lockGraph(tx, owned.officialTreeId);
+      const latest = await tx.course.findUnique({ where: { id: courseId } });
+      if (!latest) throw new NotFoundException('Course not found.');
+      if (
+        input.expectedUpdatedAt &&
+        latest.updatedAt.toISOString() !== input.expectedUpdatedAt
+      )
+        throw new ConflictException('Course changed. Reload before saving.');
+      const details = {
+        title: input.title,
+        ...(input.description === undefined
+          ? {}
+          : { description: input.description.trim() || null }),
+      };
+      await tx.tree.update({
+        where: { id: owned.officialTreeId },
+        data: { ...details, revision: { increment: 1 } },
+      });
+      return tx.course.update({
+        where: { id: courseId },
+        data: {
+          ...details,
+          audience: input.audience,
+          updatedAt: new Date(
+            Math.max(Date.now(), latest.updatedAt.getTime() + 1),
+          ),
+        },
+        include: { officialTree: true },
+      });
+    });
   }
 
   async setStatus(user: AuthUser, courseId: string, status: string) {
@@ -207,6 +266,26 @@ export class CourseService {
     const course = await this.getOwnedCourseOrThrow(user, courseId);
     return this.prisma.$transaction(async (tx) => {
       await lockGraph(tx, course.officialTreeId);
+      const latest = await tx.course.findUnique({
+        where: { id: courseId },
+        include: { officialTree: { select: { revision: true } } },
+      });
+      if (!latest) throw new NotFoundException('Course not found.');
+      if (
+        status === 'published' &&
+        latest.status !== 'published' &&
+        (await tx.node.count({
+          where: { treeId: course.officialTreeId, archivedAt: null },
+        }))
+      ) {
+        await captureGraph(
+          tx,
+          course.officialTreeId,
+          user.userId,
+          'Published · ' + new Date().toISOString().slice(0, 10),
+          latest.officialTree.revision,
+        );
+      }
       await tx.tree.update({
         where: { id: course.officialTreeId },
         data: { isPublic: status === 'published', revision: { increment: 1 } },
@@ -229,7 +308,6 @@ export class CourseService {
           select: {
             id: true,
             displayName: true,
-            email: true,
           },
         },
         officialTree: {
@@ -256,7 +334,10 @@ export class CourseService {
       throw new ForbiddenException('You do not have access to this course.');
     }
 
-    return this.decorateCourseForUser(user, course);
+    const result = await this.decorateCourseForUser(user, course);
+    if (!isOwner && course.audience === 'enrolled' && !result.isEnrolled)
+      throw new ForbiddenException('Enrollment is required.');
+    return result;
   }
 
   async deleteCourse(user: AuthUser, courseId: string) {
@@ -280,6 +361,18 @@ export class CourseService {
       if (
         (await tx.assessmentAttempt.findFirst({
           where: { node },
+          select: { id: true },
+        })) ||
+        (await tx.studyGoal.findFirst({
+          where: { treeId: { in: deletedTreeIds } },
+          select: { userId: true },
+        })) ||
+        (await tx.lessonStudy.findFirst({
+          where: { node, OR: [{ bookmarked: true }, { note: { not: '' } }] },
+          select: { userId: true },
+        })) ||
+        (await tx.tree.findFirst({
+          where: { courseId, treeType: 'personal', revision: { gt: 0 } },
           select: { id: true },
         })) ||
         (await tx.learningCompletion.findFirst({
@@ -318,8 +411,7 @@ export class CourseService {
       throw new ForbiddenException('Only students have personal branches.');
     }
 
-    await this.getCourse(user, courseId);
-
+    // The private copy remains the learner's own work after the course closes.
     const personalTree = await this.prisma.tree.findFirst({
       where: {
         courseId,
@@ -329,6 +421,7 @@ export class CourseService {
     });
 
     if (!personalTree) {
+      await this.getCourse(user, courseId);
       throw new NotFoundException(
         `Personal branch for course ${courseId} was not found.`,
       );
@@ -349,10 +442,14 @@ export class CourseService {
           include: {
             nodes: { where: { archivedAt: null } },
             edges: true,
-            course: { select: { status: true } },
+            ...graphAccess(user.userId),
           },
         });
-        if (!source?.isPublic || source.course?.status !== 'published')
+        if (
+          !source ||
+          !canRead(user, source) ||
+          source.course?.status !== 'published'
+        )
           throw new NotFoundException('Course unavailable.');
         const existing = await tx.tree.findFirst({
           where: { courseId, ownerUserId: user.userId, treeType: 'personal' },
@@ -403,34 +500,19 @@ export class CourseService {
     await this.ensureDatabaseReady();
     await this.getOwnedCourseOrThrow(user, courseId);
 
-    const [students, permissions] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { role: 'student' },
-        select: {
-          id: true,
-          displayName: true,
-          email: true,
-        },
-        orderBy: { displayName: 'asc' },
-      }),
-      this.prisma.courseStudentPermission.findMany({
-        where: { courseId },
-      }),
-    ]);
-
-    const permissionByStudent = new Map(
-      permissions.map((permission) => [
-        permission.studentUserId,
-        permission.canEditOfficialTree,
-      ]),
-    );
-
-    return students.map((student) => ({
-      studentUserId: student.id,
-      displayName: student.displayName,
-      email: student.email,
-      canEditOfficialTree: permissionByStudent.get(student.id) ?? false,
-    }));
+    // A course roster is an explicit membership list. Do not return the
+    // directory of students registered to other courses.
+    const rows = await this.prisma.courseStudentPermission.findMany({
+      where: { courseId },
+      orderBy: { student: { displayName: 'asc' } },
+      select: {
+        studentUserId: true,
+        canEditOfficialTree: true,
+        groupId: true,
+        student: { select: { displayName: true, email: true } },
+      },
+    });
+    return rows.map(({ student, ...row }) => ({ ...row, ...student }));
   }
 
   async setOfficialEditPermission(
@@ -440,7 +522,7 @@ export class CourseService {
     canEditOfficialTree: boolean,
   ): Promise<StudentPermissionView> {
     await this.ensureDatabaseReady();
-    await this.getOwnedCourseOrThrow(user, courseId);
+    const course = await this.getOwnedCourseOrThrow(user, courseId);
 
     const student = await this.prisma.user.findFirst({
       where: { id: studentUserId, role: 'student' },
@@ -455,19 +537,44 @@ export class CourseService {
       throw new NotFoundException(`Student ${studentUserId} was not found.`);
     }
 
-    const permission = await this.prisma.courseStudentPermission.upsert({
-      where: {
-        courseId_studentUserId: {
-          courseId,
-          studentUserId,
-        },
-      },
-      update: { canEditOfficialTree },
-      create: {
-        courseId,
-        studentUserId,
-        canEditOfficialTree,
-      },
+    const permission = await this.prisma.$transaction(async (tx) => {
+      await lockGraph(tx, course.officialTreeId);
+      const key = { courseId, studentUserId };
+      const where = { courseId_studentUserId: key };
+      if (!canEditOfficialTree) {
+        await tx.courseStudentPermission.updateMany({
+          where: key,
+          data: { canEditOfficialTree: false },
+        });
+        await bumpGraph(tx, course.officialTreeId);
+        return { canEditOfficialTree: false };
+      }
+      // A stale permission toggle must not re-enroll someone just removed
+      // from a private class. Only explicit enrollment creates those rows.
+      const latest = await tx.course.findUnique({
+        where: { id: courseId },
+        select: { audience: true },
+      });
+      if (!latest) throw new NotFoundException('Course not found.');
+      if (latest.audience === 'enrolled') {
+        const result = await tx.courseStudentPermission.updateMany({
+          where: key,
+          data: { canEditOfficialTree: true },
+        });
+        if (!result.count)
+          throw new ConflictException(
+            'Enroll this student before granting access.',
+          );
+        await bumpGraph(tx, course.officialTreeId);
+        return { canEditOfficialTree: true };
+      }
+      const saved = await tx.courseStudentPermission.upsert({
+        where,
+        update: { canEditOfficialTree },
+        create: { ...key, canEditOfficialTree },
+      });
+      await bumpGraph(tx, course.officialTreeId);
+      return saved;
     });
 
     return {

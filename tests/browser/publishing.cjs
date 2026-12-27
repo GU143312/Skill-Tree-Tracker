@@ -50,6 +50,20 @@ module.exports = async function publishing({
         .nth(i)
         .fill('Option ' + value);
   }
+  await t.getByLabel('副标题').fill('Week 1');
+  await button(t, '保存节点信息').click();
+  await t.getByText('节点信息已保存。').waitFor();
+  let unsaved = '';
+  t.once('dialog', async (d) => {
+    unsaved = d.message();
+    await d.dismiss();
+  });
+  await button(t, /返回课程/).click();
+  assert.match(unsaved, /未保存/);
+  assert.equal(
+    await t.getByLabel('手动题目题干').nth(1).inputValue(),
+    'Second exercise',
+  );
   const [reply] = await Promise.all([
     waitPost('/manual/batch'),
     button(t, '保存手动题目').click(),
@@ -85,12 +99,19 @@ module.exports = async function publishing({
   await button(t, '生成新版草稿').click();
   await button(t, '审批通过').first().waitFor();
   assert.equal(await button(t, '审批通过').count(), 2);
+  await button(t, '修改草稿').first().click();
+  await t.getByLabel('手动题目题干').fill('Teacher revision');
+  await t.getByLabel('答错提示（选填）').fill('Look at the first example.');
+  await button(t, '保存草稿修改').click();
+  await t.getByText(/Teacher revision/).waitFor();
+  assert.equal(await s.getByText(/Teacher revision/).count(), 0);
   await button(t, '审批通过').first().click();
   await t.getByText(/已审核，等待其它题目/).waitFor();
   assert.equal((await view()).nodes[0].status, 'mastered');
   await capture(t, 'draft-review');
   await button(t, '审批通过').first().click();
   await button(s, '提交答案').first().waitFor({ timeout: 6500 });
+  await s.getByText(/Teacher revision/).waitFor();
   assert.equal((await view()).nodes[0].status, 'available');
   console.log(
     'PASS course publication, two-question batch, draft isolation and full review before retake',
@@ -102,6 +123,21 @@ module.exports = async function publishing({
   await button(t, '导入大纲').click();
   await button(t, '预览大纲').click();
   await button(t, '覆盖原树').waitFor();
+  await t.locator('.outline-impact summary').click();
+  await t
+    .locator('.outline-impact')
+    .getByText('Foundations', { exact: true })
+    .waitFor();
+  await button(t, '编辑节点和先修').click();
+  await t.getByLabel('大纲节点标题').fill('Plan revised');
+  await t.getByLabel('修改节点').selectOption({ index: 1 });
+  await t.getByRole('checkbox', { name: 'Plan revised' }).uncheck();
+  await button(t, '重新预览').click();
+  await t
+    .locator('.outline-week')
+    .filter({ hasText: 'Plan revised' })
+    .waitFor();
+  await capture(t, 'outline-revised');
   const dialogs = [];
   t.on('dialog', async (d) => {
     dialogs.push(d.message());
@@ -114,7 +150,15 @@ module.exports = async function publishing({
   assert.equal(changed.status(), 201);
   assert.match(dialogs[0], /2 次作答/);
   await node(t).waitFor({ state: 'detached' });
-  assert.equal((await view()).nodes.length, 6);
+  const updated = await view();
+  assert.equal(updated.nodes.length, 6);
+  assert.equal(updated.edges.length, 4);
+  assert.equal(
+    updated.nodes.some(
+      (n) => n.title === 'Plan revised' && n.metadata.subtitle === 'Week 1',
+    ),
+    true,
+  );
   await button(t, '版本历史').click();
   await button(
     t.locator('article').filter({ hasText: 'After review' }),

@@ -7,10 +7,12 @@ import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
   const prisma = {
+    $transaction: jest.fn(),
+    $executeRaw: jest.fn(),
+    $queryRaw: jest.fn(),
     ensureReady: jest.fn().mockResolvedValue(true),
     user: {
       findUnique: jest.fn(),
-      findFirst: jest.fn(),
       create: jest.fn(),
     },
   };
@@ -19,6 +21,9 @@ describe('AuthService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.$transaction.mockImplementation(
+      (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
+    );
     service = new AuthService(prisma as never);
   });
 
@@ -110,7 +115,7 @@ describe('AuthService', () => {
 
   it('registers a new account and returns an access token', async () => {
     prisma.user.findUnique.mockResolvedValue(null);
-    prisma.user.findFirst.mockResolvedValue(null);
+    prisma.$queryRaw.mockResolvedValue([]);
     prisma.user.create.mockResolvedValue({
       id: 'new-user-1',
       email: 'newuser@example.com',
@@ -156,13 +161,7 @@ describe('AuthService', () => {
 
   it('rejects register when displayName already exists', async () => {
     prisma.user.findUnique.mockResolvedValue(null);
-    prisma.user.findFirst.mockResolvedValue({
-      id: 'existing-user',
-      email: 'other@example.com',
-      passwordHash: service.buildPasswordHash('other123'),
-      displayName: 'Demo Teacher',
-      role: 'teacher',
-    });
+    prisma.$queryRaw.mockResolvedValue([{ id: 'existing-user' }]);
 
     await expect(
       service.register({

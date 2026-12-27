@@ -17,6 +17,8 @@ export interface AssessmentQuestion {
   prompt: string;
   options: string[];
   correctOptionIndex: number;
+  hint?: string;
+  explanation?: string;
   version?: number;
   pending?: boolean;
   difficulty: QuestionDifficulty;
@@ -46,6 +48,9 @@ export interface AssessmentAnswerResult {
   scaffoldQuestions: AssessmentQuestion[];
   attemptId: string | null;
   preview?: boolean;
+  hint?: string;
+  explanation?: string;
+  practice?: boolean;
 }
 
 export interface AssessmentAttempt {

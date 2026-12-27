@@ -132,3 +132,51 @@ it('removes the submit button right after mastery without re-selecting the node'
   expect(changed).toHaveBeenCalledWith(false);
   expect(f).toHaveBeenCalledTimes(2);
 });
+
+it('keeps credentials after a temporary connection failure and retries explicitly', async () => {
+  const saved = JSON.stringify({ user, accessToken: 'cached' });
+  localStorage.setItem('skill-tree-auth', saved);
+  const api = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce(json(user))
+    .mockImplementation(async () => json([]));
+  render(<App />);
+  const again = await screen.findByRole('button', { name: /Retry|重试/ });
+  expect(localStorage.getItem('skill-tree-auth')).toBe(saved);
+  fireEvent.click(again);
+  await screen.findByRole('button', { name: /Log Out|退出登录/ });
+  expect(
+    api.mock.calls.filter(([path]) => String(path).endsWith('/auth/me')),
+  ).toHaveLength(2);
+  expect(localStorage.getItem('skill-tree-auth')).toBe(saved);
+});
+it('clears expired credentials when the server rejects the session', async () => {
+  localStorage.setItem(
+    'skill-tree-auth',
+    JSON.stringify({ user, accessToken: 'invalid' }),
+  );
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response('{}', { status: 401 }),
+  );
+  render(<App />);
+  await screen.findByText(/Session expired/);
+  expect(localStorage.getItem('skill-tree-auth')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Retry|重试/ })).toBeNull();
+});
+it('can log in when persistent browser storage is unavailable', async () => {
+  const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('disabled');
+  });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('disabled');
+  });
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(json({ user, accessToken: 'in-memory' }))
+    .mockImplementation(async () => json([]));
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: /Teacher|教师示例/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Login|登录/ }));
+  await screen.findByRole('button', { name: /Log Out|退出登录/ });
+  expect(get).toHaveBeenCalled();
+});

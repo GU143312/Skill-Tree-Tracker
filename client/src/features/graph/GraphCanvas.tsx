@@ -58,6 +58,7 @@ export default function GraphCanvas({
     type: 'skillNode',
     position: motion.position(n.id),
     selected: n.id === active,
+    className: graph.guidance?.goal?.id === n.id ? 'goal-node' : undefined,
     data: {
       label: n.title,
       subtitle: n.metadata.subtitle,
@@ -73,6 +74,9 @@ export default function GraphCanvas({
     target: e.targetNodeId,
     type: 'smoothstep',
     selected: e.id === edge,
+    className: graph.guidance?.path.includes(e.targetNodeId)
+      ? 'goal-edge'
+      : undefined,
     interactionWidth: 26,
     style: {
       strokeWidth: e.id === edge ? 3 : 2,

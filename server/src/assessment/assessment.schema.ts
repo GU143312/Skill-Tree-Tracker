@@ -79,9 +79,21 @@ export const generateSkillTreeBodySchema = z
   })
   .strict();
 
+const details = {
+  hint: z.string().trim().max(1000).optional(),
+  explanation: z.string().trim().max(3000).optional(),
+};
+export const editDraftSchema = assessmentQuestionPayloadSchema.extend({
+  ...details,
+  expectedUpdatedAt: z.iso.datetime(),
+});
+export const approveSchema = z
+  .object({ expectedUpdatedAt: z.iso.datetime().optional() })
+  .strict();
 export const manualAssessmentBodySchema = z
   .object({
     ...editionOptions,
+    ...details,
     prompt: z.string().trim().min(1),
     options: z.array(z.string().trim().min(1)).length(4),
     correctOptionIndex: z.number().int().min(0).max(3),
@@ -95,7 +107,10 @@ export const manualBatchBodySchema = z
     ...editionOptions,
     requestId: z.string().min(1).max(100),
     replace: z.boolean().optional(),
-    questions: z.array(assessmentQuestionPayloadSchema).min(1).max(40),
+    questions: z
+      .array(assessmentQuestionPayloadSchema.extend(details))
+      .min(1)
+      .max(40),
   })
   .strict();
 

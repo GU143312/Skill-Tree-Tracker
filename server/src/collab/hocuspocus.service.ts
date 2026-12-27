@@ -8,7 +8,7 @@ import { Database } from '@hocuspocus/extension-database';
 import { Server } from '@hocuspocus/server';
 import { PrismaService } from '../prisma.service';
 import { AuthService } from '../auth/auth.service';
-import { canRead } from '../tree/graph-state';
+import { canRead, graphAccess } from '../tree/graph-state';
 
 @Injectable()
 export class HocusPocusService implements OnModuleInit, OnModuleDestroy {
@@ -81,7 +81,7 @@ export class HocusPocusService implements OnModuleInit, OnModuleDestroy {
         const user = this.auth.verifyAccessToken(token);
         const tree = await this.prisma.tree.findUnique({
           where: { id: documentName.slice('updates:'.length) },
-          include: { course: { select: { status: true } } },
+          include: graphAccess(user.userId),
         });
         if (!tree || !canRead(user, tree))
           throw new Error('Course is not available.');

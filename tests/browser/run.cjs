@@ -173,8 +173,12 @@ async function main() {
         await start();
       },
     };
-    await require('./graph.cjs')(harness);
-    await require('./publishing.cjs')(harness);
+    const flows = ['graph', 'publishing', 'learning'];
+    const selected = process.env.BROWSER_FLOW;
+    if (selected) assert(flows.includes(selected), 'Unknown browser flow');
+    for (const flow of flows)
+      if (!selected || selected === flow)
+        await require('./' + flow + '.cjs')(harness);
     assert.deepEqual(errors, []);
     console.log('All local browser flows passed.');
   } catch (e) {

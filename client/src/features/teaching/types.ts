@@ -1,0 +1,69 @@
+export type Group = {
+  id: string;
+  name: string;
+  targetDate: string | null;
+  _count: { members: number };
+};
+export type Version = {
+  id: string;
+  name: string;
+  revision: number;
+  createdAt: string;
+};
+export type Member = {
+  studentUserId: string;
+  displayName: string;
+  email: string;
+  groupId: string | null;
+  canEditOfficialTree: boolean;
+};
+export type Metrics = {
+  attempts: number;
+  passed: number;
+  firstTotal: number;
+  firstCorrect: number;
+};
+export type Person = Metrics & {
+  id: string;
+  displayName: string;
+  groupId: string | null;
+  enrolled: boolean;
+  completedIds: string[];
+  unresolvedIds: string[];
+  lastAt: string | null;
+};
+export type Unit = Metrics & {
+  id: string;
+  title: string;
+  quizVersion: number;
+  questionCount: number;
+  started: number;
+  mastered: number;
+};
+export type QuestionRow = Metrics & {
+  id: string;
+  nodeId: string;
+  prompt: string;
+  incorrect: number;
+  commonMistake: { option: string; count: number } | null;
+};
+export type Report = {
+  groups: Group[];
+  versions: Version[];
+  roster: Member[];
+  groupId: string | null;
+  snapshotId: string | null;
+  students: Person[];
+  nodes: Unit[];
+  questions: QuestionRow[];
+  summary: Metrics & {
+    learners: number;
+    started: number;
+    completed: number;
+    lessonCount: number;
+    questionCount: number;
+  };
+};
+export const percent = (numerator: number, denominator: number) =>
+  denominator ? Math.round((100 * numerator) / denominator) + '%' : '—';
+export const accuracy = (m: Metrics) => percent(m.firstCorrect, m.firstTotal);

@@ -126,7 +126,7 @@ function SkillNode({ data, selected }: NodeProps<SkillNodeData>) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div
-              className="truncate text-sm font-semibold"
+              className="line-clamp-2 break-words text-sm font-semibold"
               style={{ color: current.titleColor }}
               title={data.label}
             >

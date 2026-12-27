@@ -15,6 +15,7 @@ import {
   checkRevision,
   completeNode,
   eligibleGraph,
+  graphAccess,
   lockedNode,
 } from '../tree/graph-state';
 import { DraftGenerator } from './draft-generator';
@@ -31,6 +32,8 @@ type Generation = Parameters<DraftGenerator['generateQuestions']>[0] & {
   expectedVersion?: number;
 };
 type Manual = {
+  hint?: string;
+  explanation?: string;
   prompt: string;
   options: string[];
   correctOptionIndex: number;
@@ -51,6 +54,8 @@ function view(q: Question, pending = false): AssessmentQuestion {
     prompt: q.prompt,
     options: Array.isArray(q.options) ? q.options.map(String) : [],
     correctOptionIndex: q.correctOptionIndex,
+    hint: q.hint || undefined,
+    explanation: q.explanation || undefined,
     difficulty: q.difficulty as QuestionDifficulty,
     status: q.status as AssessmentQuestion['status'],
     generationMode: q.generationMode as AssessmentQuestion['generationMode'],
@@ -129,7 +134,7 @@ export class AssessmentService {
   private async nodeFor(user: AuthUser, nodeId: string, allowArchived = false) {
     const node = await this.prisma.node.findUnique({
       where: { id: nodeId },
-      include: { tree: { include: { course: { select: { status: true } } } } },
+      include: { tree: { include: graphAccess(user.userId) } },
     });
     if (!node || (!allowArchived && node.archivedAt))
       throw new NotFoundException('Node not found.');
@@ -163,7 +168,7 @@ export class AssessmentService {
       createdBy: user.userId,
     });
     return this.prisma.$transaction(async (tx) => {
-      const node = await lockedNode(tx, nodeId);
+      const node = await lockedNode(tx, nodeId, user.userId);
       assertOwner(user, node.tree);
       const replay = await existingBatch(tx, nodeId, requestId);
       if (replay.length)
@@ -234,8 +239,9 @@ export class AssessmentService {
       ],
       include: {
         attempts: {
-          where: { userId: user.userId, isCorrect: true },
-          select: { id: true },
+          where: { userId: user.userId },
+          orderBy: { isCorrect: 'desc' },
+          select: { isCorrect: true },
           take: 1,
         },
       },
@@ -261,7 +267,13 @@ export class AssessmentService {
         status,
         generationMode,
         version,
-        passed: q.attempts.length > 0,
+        hint:
+          q.attempts[0]?.isCorrect === false ? q.hint || undefined : undefined,
+        explanation: q.attempts[0]?.isCorrect
+          ? q.explanation || undefined
+          : undefined,
+        passed: q.attempts[0]?.isCorrect === true,
+        retry: q.attempts[0]?.isCorrect === false,
       };
     });
   }
@@ -273,7 +285,7 @@ export class AssessmentService {
     policy: Policy,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const node = await lockedNode(tx, nodeId);
+      const node = await lockedNode(tx, nodeId, user.userId);
       assertOwner(user, node.tree);
       const replay = await existingBatch(tx, nodeId, policy.requestId);
       if (replay.length) return replay.map((q) => view(q));
@@ -314,6 +326,8 @@ export class AssessmentService {
             nodeId,
             version,
             prompt: q.prompt,
+            hint: q.hint,
+            explanation: q.explanation,
             options: q.options as Prisma.InputJsonArray,
             correctOptionIndex: q.correctOptionIndex,
             difficulty: q.difficulty,
@@ -344,9 +358,52 @@ export class AssessmentService {
     });
   }
 
-  async approveQuestion(user: AuthUser, nodeId: string, questionId: string) {
+  async reviseQuestion(
+    user: AuthUser,
+    nodeId: string,
+    questionId: string,
+    input: Manual & { expectedUpdatedAt: string },
+  ) {
     return this.prisma.$transaction(async (tx) => {
-      const node = await lockedNode(tx, nodeId);
+      const node = await lockedNode(tx, nodeId, user.userId);
+      assertOwner(user, node.tree);
+      const q = await tx.assessmentQuestion.findFirst({
+        where: { id: questionId, nodeId },
+      });
+      if (!q) throw new NotFoundException('Question not found.');
+      if (node.pendingVersion !== q.version || q.status !== 'draft')
+        throw new ConflictException(
+          'Only a pending, unreviewed draft can be edited.',
+        );
+      if (q.updatedAt.toISOString() !== input.expectedUpdatedAt)
+        throw new ConflictException(
+          'The draft changed. Refresh before saving.',
+        );
+      const saved = await tx.assessmentQuestion.update({
+        where: { id: q.id },
+        data: {
+          prompt: input.prompt,
+          options: input.options,
+          correctOptionIndex: input.correctOptionIndex,
+          difficulty: input.difficulty,
+          hint: input.hint || null,
+          explanation: input.explanation || null,
+          updatedAt: new Date(Math.max(Date.now(), q.updatedAt.getTime() + 1)),
+        },
+      });
+      await bumpGraph(tx, node.treeId);
+      return view(saved, true);
+    });
+  }
+
+  async approveQuestion(
+    user: AuthUser,
+    nodeId: string,
+    questionId: string,
+    expectedUpdatedAt?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const node = await lockedNode(tx, nodeId, user.userId);
       assertOwner(user, node.tree);
       const q = await tx.assessmentQuestion.findFirst({
         where: { id: questionId, nodeId },
@@ -356,6 +413,10 @@ export class AssessmentService {
         return view(q, q.version === node.pendingVersion);
       if (q.version !== node.pendingVersion)
         throw new ConflictException('This draft is no longer active.');
+      if (expectedUpdatedAt && q.updatedAt.toISOString() !== expectedUpdatedAt)
+        throw new ConflictException(
+          'The draft changed. Review the new content before approving.',
+        );
       const approved = await tx.assessmentQuestion.update({
         where: { id: q.id },
         data: { status: 'approved', approvedBy: user.userId },
@@ -371,7 +432,7 @@ export class AssessmentService {
 
   async discard(user: AuthUser, nodeId: string, version: number) {
     return this.prisma.$transaction(async (tx) => {
-      const node = await lockedNode(tx, nodeId);
+      const node = await lockedNode(tx, nodeId, user.userId);
       assertOwner(user, node.tree);
       if (node.pendingVersion !== version)
         throw new ConflictException('Draft changed. Refresh to continue.');
@@ -402,10 +463,11 @@ export class AssessmentService {
   async evaluateAnswer(
     user: AuthUser,
     params: { nodeId: string; questionId: string; selectedOptionIndex: number },
+    practice = false,
   ): Promise<AssessmentAnswerResult> {
     const { nodeId, questionId, selectedOptionIndex } = params;
     return this.prisma.$transaction(async (tx) => {
-      const node = await lockedNode(tx, nodeId);
+      const node = await lockedNode(tx, nodeId, user.userId);
       if (!canRead(user, node.tree)) throw new ForbiddenException();
       const question = await tx.assessmentQuestion.findFirst({
         where: { id: questionId, nodeId },
@@ -421,6 +483,9 @@ export class AssessmentService {
       const isCorrect = question.correctOptionIndex === selectedOptionIndex;
       const result: AssessmentAnswerResult = {
         isCorrect,
+        hint: !isCorrect && question.hint ? question.hint : undefined,
+        explanation:
+          isCorrect && question.explanation ? question.explanation : undefined,
         ...(user.role === 'teacher'
           ? { correctOptionIndex: question.correctOptionIndex }
           : {}),
@@ -431,6 +496,33 @@ export class AssessmentService {
         attemptId: null,
       };
       if (user.role === 'teacher') return { ...result, preview: true };
+      if (practice) {
+        const completed = await tx.learningCompletion.findUnique({
+          where: {
+            userId_nodeId_version: {
+              nodeId,
+              userId: user.userId,
+              version: node.quizVersion,
+            },
+          },
+          select: { userId: true },
+        });
+        if (
+          !completed &&
+          !(await tx.assessmentAttempt.findFirst({
+            where: { questionId, userId: user.userId, isCorrect: true },
+            select: { id: true },
+          }))
+        )
+          throw new BadRequestException(
+            'Pass this question before practising.',
+          );
+        return {
+          ...result,
+          practice: true,
+          nodeStatus: completed ? 'mastered' : 'available',
+        };
+      }
       const before = await eligibleGraph(tx, node.treeId, nodeId, user.userId);
       if (
         await tx.assessmentAttempt.findFirst({
