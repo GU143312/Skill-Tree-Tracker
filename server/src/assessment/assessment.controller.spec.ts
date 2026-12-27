@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { AssessmentController } from './assessment.controller';
 
 describe('AssessmentController role boundaries', () => {
@@ -36,6 +36,7 @@ describe('AssessmentController role boundaries', () => {
     );
 
     expect(assessmentService.generateQuestions).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'teacher' }),
       expect.objectContaining({
         nodeId: 'node-1',
         difficulty: 'medium',
@@ -54,7 +55,7 @@ describe('AssessmentController role boundaries', () => {
           count: 1,
         },
       ),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('allows teachers to regenerate node assessments', async () => {
@@ -74,6 +75,7 @@ describe('AssessmentController role boundaries', () => {
     );
 
     expect(assessmentService.regenerateQuestions).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'teacher' }),
       expect.objectContaining({
         nodeId: 'node-1',
         difficulty: 'medium',
@@ -113,7 +115,7 @@ describe('AssessmentController role boundaries', () => {
     expect(assessmentService.generateSkillTreeDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         topic: 'Data Science',
-        createdBy: 'course-teacher',
+        createdBy: 'teacher-1',
       }),
     );
   });
@@ -136,6 +138,7 @@ describe('AssessmentController role boundaries', () => {
     );
 
     expect(assessmentService.generateQuestions).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'teacher' }),
       expect.objectContaining({
         nodeId: 'node-1',
         difficulty: 'medium',

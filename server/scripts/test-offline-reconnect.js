@@ -1,9 +1,9 @@
 const Y = require('yjs');
 const { HocuspocusProvider } = require('@hocuspocus/provider');
 
-const wsUrl = (process.env.WS_URL || 'ws://localhost:3002').trim();
+const wsUrl = (process.env.WS_URL || 'ws://127.0.0.1:3001/collab').trim();
 const treeId = (process.env.TREE_ID || 'offline-reconnect-check').trim();
-const documentName = treeId.startsWith('tree:') ? treeId : `tree:${treeId}`;
+const documentName = `test:${treeId}`;
 const reconnectTimeoutMs = Number(process.env.RECONNECT_TIMEOUT_MS || 15000);
 
 function sleep(ms) {

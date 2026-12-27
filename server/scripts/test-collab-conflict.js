@@ -1,10 +1,10 @@
 const Y = require('yjs');
 const { HocuspocusProvider } = require('@hocuspocus/provider');
 
-const wsUrl = (process.env.WS_URL || 'ws://localhost:3002').trim();
+const wsUrl = (process.env.WS_URL || 'ws://127.0.0.1:3001/collab').trim();
 const rounds = Number(process.env.ROUNDS || 20);
 const treeId = (process.env.TREE_ID || 'conflict-check').trim();
-const documentName = treeId.startsWith('tree:') ? treeId : `tree:${treeId}`;
+const documentName = `test:${treeId}`;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));

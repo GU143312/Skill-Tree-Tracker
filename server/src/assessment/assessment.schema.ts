@@ -48,8 +48,14 @@ export const skillTreeDraftPayloadSchema = z
   })
   .strict();
 
+const editionOptions = {
+  requestId: z.string().min(1).max(100).optional(),
+  keepMastery: z.boolean().optional(),
+  expectedVersion: z.number().int().min(1).optional(),
+};
 export const generateAssessmentBodySchema = z
   .object({
+    ...editionOptions,
     difficulty: questionDifficultySchema.optional(),
     count: z.number().int().min(1).max(10).optional(),
     fallbackCount: z.number().int().min(1).max(10).optional(),
@@ -75,11 +81,21 @@ export const generateSkillTreeBodySchema = z
 
 export const manualAssessmentBodySchema = z
   .object({
+    ...editionOptions,
     prompt: z.string().trim().min(1),
     options: z.array(z.string().trim().min(1)).length(4),
     correctOptionIndex: z.number().int().min(0).max(3),
     difficulty: questionDifficultySchema.optional(),
     createdBy: z.string().trim().min(1).optional(),
+  })
+  .strict();
+
+export const manualBatchBodySchema = z
+  .object({
+    ...editionOptions,
+    requestId: z.string().min(1).max(100),
+    replace: z.boolean().optional(),
+    questions: z.array(assessmentQuestionPayloadSchema).min(1).max(40),
   })
   .strict();
 

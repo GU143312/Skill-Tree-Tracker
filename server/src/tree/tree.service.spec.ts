@@ -10,11 +10,15 @@ describe('TreeService permissions and DAG logic', () => {
     ),
     $executeRaw: jest.fn().mockResolvedValue(1),
     $queryRaw: jest.fn().mockResolvedValue([{ exists: false }]),
+    treeSnapshot: { create: jest.fn() },
     tree: {
+      update: jest.fn(),
       findUnique: jest.fn(),
       create: jest.fn(),
     },
     node: {
+      updateMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       delete: jest.fn(),
       deleteMany: jest.fn(),
@@ -23,6 +27,7 @@ describe('TreeService permissions and DAG logic', () => {
       update: jest.fn(),
     },
     edge: {
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       delete: jest.fn(),
       deleteMany: jest.fn(),
@@ -55,8 +60,8 @@ describe('TreeService permissions and DAG logic', () => {
       isPublic: true,
       treeType: 'official',
       courseId: 'course-1',
-      course: null,
-      officialForCourse: {
+      course: {
+        status: 'published',
         id: 'course-1',
         ownerUserId: 'teacher-1',
         studentPermissions: [],
@@ -84,8 +89,8 @@ describe('TreeService permissions and DAG logic', () => {
       treeType: 'official',
       courseId: 'course-1',
       isPublic: true,
-      course: null,
-      officialForCourse: {
+      course: {
+        status: 'published',
         id: 'course-1',
         ownerUserId: 'teacher-2',
         studentPermissions: [], // 空数组表示无编辑权限
@@ -114,8 +119,8 @@ describe('TreeService permissions and DAG logic', () => {
       treeType: 'official',
       courseId: 'course-1',
       isPublic: true,
-      course: null,
-      officialForCourse: {
+      course: {
+        status: 'published',
         id: 'course-1',
         ownerUserId: 'teacher-1',
         studentPermissions: [{ canEditOfficialTree: true }], // 授予编辑权限
@@ -149,8 +154,8 @@ describe('TreeService permissions and DAG logic', () => {
       treeType: 'official',
       courseId: 'course-1',
       isPublic: true,
-      course: null,
-      officialForCourse: {
+      course: {
+        status: 'published',
         id: 'course-1',
         ownerUserId: 'teacher-1',
         studentPermissions: [{ canEditOfficialTree: true }],
@@ -207,8 +212,8 @@ describe('TreeService permissions and DAG logic', () => {
 
     expect(updateCall.where?.id).toBe('node-1');
     expect(updateCall.data?.title).toBe('New Title');
+    expect(updateCall.data?.metadata).not.toHaveProperty('status');
     expect(updateCall.data?.metadata).toMatchObject({
-      status: 'available',
       position: { x: 120, y: 180 },
       label: 'New Title',
     });
@@ -340,6 +345,7 @@ describe('TreeService permissions and DAG logic', () => {
   });
 
   it('blocks edge creation when one node is outside the target tree', async () => {
+    prisma.node.count.mockResolvedValueOnce(1);
     prisma.tree.findUnique.mockResolvedValue({
       id: 'tree-1',
       ownerUserId: 'teacher-1',
@@ -363,8 +369,7 @@ describe('TreeService permissions and DAG logic', () => {
       ),
     ).rejects.toThrow(BadRequestException);
 
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
     expect(prisma.edge.create).not.toHaveBeenCalled();
   });
 
@@ -473,8 +478,24 @@ describe('TreeService permissions and DAG logic', () => {
         treeType: 'official',
         courseId: null,
         nodes: [
-          { id: 'node-real-a', title: 'A', metadata: null },
-          { id: 'node-real-b', title: 'B', metadata: null },
+          {
+            id: 'node-real-a',
+            completions: [],
+            assessmentQuestions: [],
+            quizVersion: 1,
+            manualLocked: false,
+            title: 'A',
+            metadata: null,
+          },
+          {
+            id: 'node-real-b',
+            completions: [],
+            assessmentQuestions: [],
+            quizVersion: 1,
+            manualLocked: false,
+            title: 'B',
+            metadata: null,
+          },
         ],
         edges: [
           {
@@ -488,6 +509,7 @@ describe('TreeService permissions and DAG logic', () => {
         officialForCourse: null,
       });
     prisma.skillTreeDraft.findUnique.mockResolvedValue({
+      createdBy: 'teacher-1',
       id: 'draft-1',
       durationWeeks: 2,
       nodes: [
@@ -543,8 +565,8 @@ describe('TreeService permissions and DAG logic', () => {
       };
     };
 
-    expect(firstCreateCall.data?.metadata?.status).toBe('available');
-    expect(secondCreateCall.data?.metadata?.status).toBe('locked');
+    expect(firstCreateCall.data?.metadata).not.toHaveProperty('status');
+    expect(secondCreateCall.data?.metadata).not.toHaveProperty('status');
     expect(secondCreateCall.data?.metadata?.position?.x).toBeGreaterThan(
       firstCreateCall.data?.metadata?.position?.x ?? 0,
     );
@@ -556,6 +578,7 @@ describe('TreeService permissions and DAG logic', () => {
   it('imports a skill tree draft by replacing the current tree', async () => {
     prisma.tree.findUnique
       .mockResolvedValueOnce({
+        revision: 5,
         id: 'tree-1',
         ownerUserId: 'teacher-1',
         treeType: 'official',
@@ -570,12 +593,23 @@ describe('TreeService permissions and DAG logic', () => {
         isPublic: true,
         treeType: 'official',
         courseId: null,
-        nodes: [{ id: 'node-real-a', title: 'A', metadata: null }],
+        nodes: [
+          {
+            id: 'node-real-a',
+            completions: [],
+            assessmentQuestions: [],
+            quizVersion: 1,
+            manualLocked: false,
+            title: 'A',
+            metadata: null,
+          },
+        ],
         edges: [],
         course: null,
         officialForCourse: null,
       });
     prisma.skillTreeDraft.findUnique.mockResolvedValue({
+      createdBy: 'teacher-1',
       id: 'draft-1',
       durationWeeks: 1,
       nodes: [{ id: 'draft-a', title: 'A', description: 'First' }],
@@ -593,13 +627,17 @@ describe('TreeService permissions and DAG logic', () => {
       'tree-1',
       'draft-1',
       'replace',
+      5,
     );
 
     expect(prisma.edge.deleteMany).toHaveBeenCalledWith({
       where: { treeId: 'tree-1' },
     });
-    expect(prisma.node.deleteMany).toHaveBeenCalledWith({
-      where: { treeId: 'tree-1' },
+    expect(prisma.node.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.treeSnapshot.create).toHaveBeenCalledTimes(1);
+    expect(prisma.node.updateMany).toHaveBeenCalledWith({
+      where: { treeId: 'tree-1', archivedAt: null },
+      data: { archivedAt: expect.any(Date) as unknown as Date },
     });
   });
 
@@ -627,6 +665,7 @@ describe('TreeService permissions and DAG logic', () => {
       });
 
     prisma.skillTreeDraft.findUnique.mockResolvedValue({
+      createdBy: 'teacher-1',
       id: 'draft-branch',
       durationWeeks: 6,
       nodes: [
@@ -702,7 +741,7 @@ describe('TreeService permissions and DAG logic', () => {
     expect(right).toBeDefined();
     expect(leaf).toBeDefined();
 
-    expect(root?.status).toBe('available');
+    expect(root?.status).toBeUndefined();
     expect(left?.x ?? 0).toBeGreaterThan(root?.x ?? 0);
     expect(right?.x ?? 0).toBeGreaterThan(root?.x ?? 0);
     expect(leaf?.x ?? 0).toBeGreaterThan(left?.x ?? 0);

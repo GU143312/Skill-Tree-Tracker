@@ -1,152 +1,63 @@
-name: CI Pipeline
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+name: Skill Tree Tracker CI
 
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  backend-check:
+  verify:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./server
-
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:15
         env:
-          POSTGRES_USER: admin
-          POSTGRES_PASSWORD: password123
-          POSTGRES_DB: skill_tree_dev
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: skill_tree_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
+          --health-cmd "pg_isready -U ci -d skill_tree_test"
+          --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
-
+          --health-retries 10
     env:
-      DATABASE_URL: postgresql://admin:password123@localhost:5432/skill_tree_dev?schema=public
-      JWT_SECRET: test-jwt-secret
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v5
-
-    - name: Setup Node.js
-      uses: actions/setup-node@v5
-      with:
-        node-version: '24'
-        cache: 'npm'
-        cache-dependency-path: server/package-lock.json
-
-    - name: Install Dependencies
-      run: npm ci
-
-    - name: Generate Prisma Client
-      run: npm run prisma:generate
-
-    - name: Apply database migrations
-      run: npx prisma migrate deploy
-
-    - name: Seed database
-      run: npx tsx prisma/seed.ts
-
-    - name: Lint Code
-      run: npm run lint
-
-    - name: Unit Tests
-      run: npm run test
-
-    - name: E2E Tests
-      run: npm run test:e2e
-
-    - name: Coverage Gate
-      run: npm run test:cov
-
-    - name: Build Project
-      run: npm run build
-
-  frontend-check:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./client
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v5
-
-    - name: Setup Node.js
-      uses: actions/setup-node@v5
-      with:
-        node-version: '24'
-        cache: 'npm'
-        cache-dependency-path: client/package-lock.json
-
-    - name: Install Dependencies
-      run: npm ci
-
-    - name: Lint Code
-      run: npm run lint
-
-    - name: Run Tests
-      run: npm run test
-
-    - name: Build Project
-      run: npm run build
-
-  collaboration-check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: ./server
-
-    services:
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_USER: admin
-          POSTGRES_PASSWORD: password123
-          POSTGRES_DB: skill_tree_dev
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      DATABASE_URL: postgresql://admin:password123@localhost:5432/skill_tree_dev?schema=public
-      JWT_SECRET: test-jwt-secret
-      SUITE_HTTP_PORT: 3301
-      SUITE_HOCUSPOCUS_PORT: 3302
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/skill_tree_test?schema=public
+      TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/skill_tree_test?schema=public
+      JWT_SECRET: ephemeral-ci-session-key
       STARTUP_TIMEOUT_MS: 45000
-
+      BROWSER_CHANNEL: chromium
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v5
-
-    - name: Setup Node.js
-      uses: actions/setup-node@v5
-      with:
-        node-version: '24'
-        cache: 'npm'
-        cache-dependency-path: server/package-lock.json
-
-    - name: Install Dependencies
-      run: npm ci
-
-    - name: Generate Prisma Client
-      run: npm run prisma:generate
-
-    - name: Apply database migrations
-      run: npx prisma migrate deploy
-
-    - name: Collaboration Stability Suite
-      run: npm run test:collab:suite
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+            server/package-lock.json
+      - run: npm run setup
+      - run: npm run db:migrate
+      - name: Check schema against migrations
+        working-directory: server
+        run: npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Verify repeatable demo seed
+        run: npm run db:seed && npm run db:seed
+      - run: npm run lint
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npm run build
+      - run: npx --no-install playwright-core install --with-deps chromium
+      - run: npm run test:browser
+      - run: npm run test:collab

@@ -1,9 +1,10 @@
 import { Controller, Get } from '@nestjs/common';
-
+import { HocusPocusService } from './hocuspocus.service';
 @Controller('collab')
 export class CollabController {
+  constructor(private readonly service: HocusPocusService) {}
   @Get()
   status() {
-    return { protocol: 'websocket', status: 'ready' };
+    return this.service.status();
   }
 }

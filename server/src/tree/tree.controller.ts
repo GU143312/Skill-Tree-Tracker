@@ -2,6 +2,7 @@ import {
   Controller,
   Delete,
   Patch,
+  Query,
   Post,
   Get,
   Body,
@@ -9,6 +10,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import type { NodePatch } from './node-input';
 import { TreeService } from './tree.service';
 import { Tree, Node, Edge } from '@prisma/client';
 import { AuthGuard } from '../auth/auth.guard';
@@ -22,6 +24,7 @@ type CreateTreeBody = {
 
 type ImportDraftBody = {
   draftId?: string;
+  expectedRevision?: number;
   mode?: 'append' | 'replace';
 };
 
@@ -47,17 +50,76 @@ export class TreeController {
     return await this.treeService.getTree(req.user!, id);
   }
 
+  @Get(':id/version')
+  version(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.treeService.version(req.user!, id);
+  }
+
+  @Get(':id/impact')
+  impact(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Query('nodeId') nodeId?: string,
+  ) {
+    return this.treeService.impact(req.user!, id, nodeId);
+  }
+
+  @Get(':id/versions')
+  history(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.treeService.history(req.user!, id);
+  }
+
+  @Post(':id/versions')
+  checkpoint(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { name: string },
+  ) {
+    return this.treeService.checkpoint(req.user!, id, body.name);
+  }
+
+  @Post(':id/versions/:snapshotId/restore')
+  restore(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Param('snapshotId') snapshotId: string,
+    @Body() body: { expectedRevision: number },
+  ) {
+    return this.treeService.restore(
+      req.user!,
+      id,
+      snapshotId,
+      body.expectedRevision,
+    );
+  }
+
+  @Post(':id/nodes/:nodeId/complete')
+  complete(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Param('nodeId') nodeId: string,
+    @Body() body: { version: number },
+  ) {
+    return this.treeService.complete(req.user!, id, nodeId, body.version);
+  }
+
   @Post(':id/nodes')
   async createNode(
     @Req() req: AuthenticatedRequest,
     @Param('id') treeId: string,
-    @Body() body: { title: string; metadata?: Record<string, unknown> },
+    @Body()
+    body: {
+      title: string;
+      manualLocked?: boolean;
+      metadata?: Record<string, unknown>;
+    },
   ): Promise<Node> {
     return await this.treeService.createNode(
       req.user!,
       treeId,
       body.title,
       body.metadata,
+      body.manualLocked,
     );
   }
 
@@ -80,8 +142,14 @@ export class TreeController {
     @Req() req: AuthenticatedRequest,
     @Param('id') treeId: string,
     @Param('nodeId') nodeId: string,
+    @Query('revision') revision?: string,
   ): Promise<{ deletedNodeId: string }> {
-    return this.treeService.deleteNode(req.user!, treeId, nodeId);
+    return this.treeService.deleteNode(
+      req.user!,
+      treeId,
+      nodeId,
+      revision === undefined ? undefined : Number(revision),
+    );
   }
 
   @Delete(':id/edges/:edgeId')
@@ -103,7 +171,8 @@ export class TreeController {
       req.user!,
       treeId,
       body.draftId ?? '',
-      body.mode === 'replace' ? 'replace' : 'append',
+      body.mode ?? 'append',
+      body.expectedRevision,
     );
   }
 
@@ -113,11 +182,8 @@ export class TreeController {
     @Param('id') treeId: string,
     @Param('nodeId') nodeId: string,
     @Body()
-    body: { title?: string; metadata?: Record<string, unknown> },
+    body: NodePatch,
   ): Promise<Node> {
-    return this.treeService.updateNode(req.user!, treeId, nodeId, {
-      title: body.title,
-      metadata: body.metadata,
-    });
+    return this.treeService.updateNode(req.user!, treeId, nodeId, body);
   }
 }

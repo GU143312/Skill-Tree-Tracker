@@ -28,7 +28,7 @@ async function bootstrap() {
   app.enableCors();
 
   const port = Number(process.env.PORT) || 3001;
-  const host = '0.0.0.0';
+  const host = process.env.HOST?.trim() || '127.0.0.1';
 
   try {
     await app.listen(port, host);

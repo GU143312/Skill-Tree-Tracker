@@ -207,6 +207,10 @@ async function stopServer(child) {
 async function startIsolatedServer({ httpPort, wsUrl }) {
   const child = startServer({
     PORT: String(httpPort),
+    HOST:'127.0.0.1',
+    COLLAB_TEST_MODE:'true',
+    DISABLE_HOCUSPOCUS:'false',
+    NODE_ENV:'test',
   });
 
   const ready = await waitForPort(wsHost, httpPort, startupTimeoutMs);

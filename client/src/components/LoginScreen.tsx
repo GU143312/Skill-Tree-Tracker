@@ -34,7 +34,7 @@ function LoginScreen({ loading, error, onLogin, onRegister }: Props) {
   if (!hasEntered) {
     return (
       <ParticleIntroCanvas
-        text={ts('Skill Tree Tracker Pro')}
+        text={ts('Skill Tree Tracker')}
         hint={ts('click anywhere to enter')}
         onEnter={() => setHasEntered(true)}
       />
@@ -68,7 +68,7 @@ function LoginScreen({ loading, error, onLogin, onRegister }: Props) {
             letterSpacing: '0.02em',
           }}
         >
-          {ts('Skill Tree Tracker Pro')}
+          {ts('Skill Tree Tracker')}
         </div>
         <div style={{ marginTop: '8px', color: '#7f9689', lineHeight: 1.6 }}>
           {authMode === 'login'

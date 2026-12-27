@@ -1,0 +1,38 @@
+import type { NodeStatus } from '../../lib/treeApi';
+export type SelectedNode = {
+  id: string;
+  label: string;
+  subtitle?: string;
+  description?: string;
+  status?: NodeStatus;
+  quizVersion?: number;
+  pendingVersion?: number | null;
+  reviewedCount?: number;
+  keepMastery?: boolean;
+  questionCount?: number;
+};
+export type QuestionInput = {
+  prompt: string;
+  options: string[];
+  correctOptionIndex: number;
+  difficulty: 'easy' | 'medium' | 'hard';
+};
+export type Question = Omit<QuestionInput, 'correctOptionIndex'> & {
+  id: string;
+  nodeId: string;
+  correctOptionIndex?: number;
+  status: 'approved' | 'draft';
+  version?: number;
+  generationMode: 'ai' | 'mock' | 'manual-fallback' | 'manual';
+  pending?: boolean;
+  passed?: boolean;
+  attempts?: number;
+  active?: boolean;
+};
+export type Answer = {
+  isCorrect: boolean;
+  nodeStatus: NodeStatus;
+  nextAction: 'retry' | 'unlock';
+  unlockedNodeIds: string[];
+  preview?: boolean;
+};

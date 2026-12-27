@@ -3,7 +3,6 @@ import { AppController } from './app.controller';
 import { HealthController } from './health/health.controller';
 import { AppService } from './app.service';
 import { HocusPocusService } from './collab/hocuspocus.service';
-import { WebsocketGateway } from './gateways/websocket/websocket.gateway';
 import { PrismaService } from './prisma.service';
 import { TreeController } from './tree/tree.controller';
 import { TreeService } from './tree/tree.service';
@@ -32,7 +31,6 @@ import { DemoSeedService } from './demo-seed.service';
     AppService,
     PrismaService,
     TreeService,
-    WebsocketGateway,
     HocusPocusService,
     AssessmentService,
     AuthService,

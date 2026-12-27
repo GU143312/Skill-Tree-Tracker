@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AssessmentPanel from './AssessmentPanel';
 
@@ -65,17 +71,16 @@ describe('AssessmentPanel approval flow', () => {
       />,
     );
 
-    const submitButtons = await screen.findAllByText('提交答案');
-    expect((submitButtons[0] as HTMLButtonElement).disabled).toBe(true);
-
     const approveButton = await screen.findByText('审批通过');
+    expect(screen.queryByText('提交答案')).toBeNull();
+    expect(screen.queryByText('试答（不计分）')).toBeNull();
     fireEvent.click(approveButton);
 
     await waitFor(() => {
       expect(screen.getByText('题目已审批，可正常作答。')).not.toBeNull();
     });
 
-    const updatedSubmitButtons = screen.getAllByText('提交答案');
+    const updatedSubmitButtons = screen.getAllByText('试答（不计分）');
     expect((updatedSubmitButtons[0] as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -83,6 +88,7 @@ describe('AssessmentPanel approval flow', () => {
     const createdQuestion = {
       ...buildDraftQuestion(),
       id: 'manual-question-1',
+      status: 'approved',
       prompt: 'Teacher custom question',
       generationMode: 'manual' as const,
     };
@@ -96,7 +102,7 @@ describe('AssessmentPanel approval flow', () => {
         }),
       )
       .mockResolvedValueOnce(
-        new Response(JSON.stringify(createdQuestion), {
+        new Response(JSON.stringify([createdQuestion]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
@@ -130,14 +136,19 @@ describe('AssessmentPanel approval flow', () => {
     fireEvent.change(screen.getByLabelText('手动题目题干'), {
       target: { value: createdQuestion.prompt },
     });
+    for (const choice of createdQuestion.options) {
+      fireEvent.change(screen.getByLabelText('选项 ' + choice), {
+        target: { value: choice },
+      });
+    }
     fireEvent.click(screen.getByText('保存手动题目'));
 
     await waitFor(() => {
-      expect(screen.getByText(createdQuestion.prompt)).not.toBeNull();
+      expect(screen.getByText(/Teacher custom question/)).not.toBeNull();
     });
 
     expect(fetchMock).toHaveBeenLastCalledWith(
-      'http://127.0.0.1:3001/nodes/node-1/assessments/manual',
+      'http://127.0.0.1:3001/nodes/node-1/assessments/manual/batch',
       expect.objectContaining({
         method: 'POST',
         body: expect.stringContaining(createdQuestion.prompt),

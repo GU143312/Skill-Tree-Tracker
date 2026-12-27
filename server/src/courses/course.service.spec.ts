@@ -131,6 +131,9 @@ describe('CourseService', () => {
     prisma.course.findMany.mockResolvedValue([
       {
         ...transactionResult,
+        status: 'published',
+        trees: [],
+        studentPermissions: [],
         officialTree: {
           id: 'tree-1',
           title: 'React Basics',
@@ -151,6 +154,7 @@ describe('CourseService', () => {
     expect(prisma.course.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
+          status: 'published',
           officialTree: {
             isPublic: true,
           },
@@ -161,26 +165,24 @@ describe('CourseService', () => {
 
   it('returns an existing personal branch when a student forks again', async () => {
     prisma.course.findUnique.mockResolvedValue({
-      id: 'course-1',
-      title: 'React Basics',
-      description: 'Intro course',
-      officialTreeId: 'tree-1',
-      officialTree: {
-        id: 'tree-1',
-        isPublic: true,
-        nodes: [],
-        edges: [],
-      },
+      ...transactionResult,
+      status: 'published',
+      officialTree: { id: 'tree-1', isPublic: true },
     });
-    prisma.tree.findFirst.mockResolvedValue({
-      id: 'personal-tree-1',
-      title: 'React Basics - Student',
-      ownerUserId: 'student-1',
-      treeType: 'personal',
-      courseId: 'course-1',
-      parentTreeId: 'tree-1',
-    });
-
+    const create = jest.fn();
+    prisma.$transaction.mockImplementation((run: (tx: unknown) => unknown) =>
+      run({
+        $executeRaw: jest.fn(),
+        tree: {
+          findUnique: jest.fn().mockResolvedValue({
+            isPublic: true,
+            course: { status: 'published' },
+          }),
+          findFirst: jest.fn().mockResolvedValue({ id: 'personal-tree-1' }),
+          create,
+        },
+      }),
+    );
     await expect(
       service.forkCourse(
         {
@@ -192,7 +194,7 @@ describe('CourseService', () => {
         'course-1',
       ),
     ).resolves.toMatchObject({ id: 'personal-tree-1' });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('allows the course owner to grant official tree editing to a student', async () => {
@@ -246,6 +248,10 @@ describe('CourseService', () => {
     prisma.$transaction.mockImplementation(
       (callback: (tx: unknown) => unknown) =>
         callback({
+          $executeRaw: jest.fn(),
+          assessmentAttempt: { findFirst: jest.fn() },
+          learningCompletion: { findFirst: jest.fn() },
+          tree: prisma.tree,
           document: { deleteMany: documentDeleteMany },
           course: { delete: courseDelete },
         }),
@@ -268,7 +274,12 @@ describe('CourseService', () => {
     expect(documentDeleteMany).toHaveBeenCalledWith({
       where: {
         name: {
-          in: ['tree:official-tree-1', 'tree:personal-tree-1'],
+          in: [
+            'tree:official-tree-1',
+            'updates:official-tree-1',
+            'tree:personal-tree-1',
+            'updates:personal-tree-1',
+          ],
         },
       },
     });

@@ -1,523 +1,331 @@
-import { INestApplication } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
-import request from 'supertest';
-import type { App } from 'supertest/types';
-import { AssessmentController } from '../src/assessment/assessment.controller';
-import { AssessmentService } from '../src/assessment/assessment.service';
-import { AuthGuard } from '../src/auth/auth.guard';
+import { randomUUID } from 'node:crypto';
+import { fixture, type Classroom, type Entity, type Item } from './fixture';
 import type {
-  AssessmentAnswerResult,
   AssessmentGenerationResult,
   AssessmentQuestion,
 } from '../src/assessment/assessment.types';
-import { PrismaService } from '../src/prisma.service';
 
-type NodeRecord = {
-  id: string;
-  title: string;
-  treeId: string;
-  metadata: Record<string, unknown>;
-};
-
-type QuestionRecord = AssessmentQuestion;
-
-type AttemptRecord = {
-  id: string;
-  nodeId: string;
-  questionId: string;
-  userId: string;
-  selectedOptionIndex: number;
-  isCorrect: boolean;
-  status: string;
-  createdAt: Date;
-};
-
-type DraftRecord = {
-  id: string;
-  topic: string;
-  difficulty: string;
-  durationWeeks: number;
-  createdBy: string;
-  nodes: unknown;
-  edges: unknown;
-  generationMode: string;
-  warning: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-};
-
-function readString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback;
-}
-
-function readNumber(value: unknown, fallback = 0): number {
-  return typeof value === 'number' ? value : fallback;
-}
-
-describe('AssessmentController (e2e)', () => {
-  let app: INestApplication<App>;
-  const nodeStore = new Map<string, NodeRecord>([
-    [
-      'test-node-id',
-      {
-        id: 'test-node-id',
-        title: 'React Hooks',
-        treeId: 'tree-1',
-        metadata: {
-          label: 'React Hooks',
-          description: 'Hook basics',
-          status: 'available',
-        },
-      },
-    ],
-    [
-      'downstream-node-id',
-      {
-        id: 'downstream-node-id',
-        title: 'React Effects',
-        treeId: 'tree-1',
-        metadata: {
-          label: 'React Effects',
-          description: 'Effect basics',
-          status: 'locked',
-        },
-      },
-    ],
-  ]);
-  const questionStore = new Map<string, QuestionRecord>();
-  const attemptStore: AttemptRecord[] = [];
-  const draftStore: DraftRecord[] = [];
-  const prismaMock = {
-    node: {
-      findUnique: jest.fn(
-        ({ where }: { where: { id: string } }) =>
-          nodeStore.get(where.id) ?? null,
-      ),
-      update: jest.fn(
-        ({
-          where,
-          data,
-        }: {
-          where: { id: string };
-          data: { metadata?: Record<string, unknown> };
-        }) => {
-          const current = nodeStore.get(where.id);
-          if (!current) return null;
-          const next: NodeRecord = {
-            ...current,
-            ...(data.metadata ? { metadata: data.metadata } : {}),
-          };
-          nodeStore.set(where.id, next);
-          return next;
-        },
-      ),
-    },
-    edge: {
-      findMany: jest.fn(
-        ({ where }: { where: { treeId: string; sourceNodeId: string } }) =>
-          where.sourceNodeId === 'test-node-id'
-            ? [
-                {
-                  id: 'edge-1',
-                  treeId: where.treeId,
-                  sourceNodeId: 'test-node-id',
-                  targetNodeId: 'downstream-node-id',
-                },
-              ]
-            : [],
-      ),
-    },
-    assessmentQuestion: {
-      findMany: jest.fn(
-        ({ where }: { where: { nodeId: string; status?: string } }) =>
-          Array.from(questionStore.values()).filter(
-            (question) =>
-              question.nodeId === where.nodeId &&
-              (!where.status || question.status === where.status),
-          ),
-      ),
-      findFirst: jest.fn(
-        ({ where }: { where: { id: string; nodeId: string } }) =>
-          Array.from(questionStore.values()).find(
-            (question) =>
-              question.id === where.id && question.nodeId === where.nodeId,
-          ) ?? null,
-      ),
-      update: jest.fn(
-        ({
-          where,
-          data,
-        }: {
-          where: { id: string };
-          data: {
-            status?: string;
-            approvedBy?: string | null;
-          };
-        }): QuestionRecord | null => {
-          const current = questionStore.get(where.id);
-          if (!current) return null;
-          const record: QuestionRecord = {
-            ...current,
-            ...(data.status ? { status: data.status } : {}),
-            approvedBy:
-              typeof data.approvedBy === 'string'
-                ? data.approvedBy
-                : current.approvedBy,
-            updatedAt: new Date('2026-04-11T00:00:00.000Z'),
-          };
-          questionStore.set(where.id, record);
-          return record;
-        },
-      ),
-      upsert: jest.fn(
-        ({
-          create,
-        }: {
-          create: {
-            id: string;
-            nodeId: string;
-            prompt: string;
-            options: unknown;
-            correctOptionIndex: number;
-            difficulty: string;
-            status: string;
-            createdBy: string;
-            approvedBy: string | null;
-            generationMode: string;
-          };
-        }): QuestionRecord => {
-          const now = new Date('2026-04-11T00:00:00.000Z');
-          const record: QuestionRecord = {
-            id: create.id,
-            ...create,
-            createdAt: now,
-            updatedAt: now,
-          };
-          questionStore.set(create.id, record);
-          return record;
-        },
-      ),
-      create: jest.fn(
-        ({
-          data,
-        }: {
-          data: {
-            nodeId: string;
-            prompt: string;
-            options: unknown;
-            correctOptionIndex: number;
-            difficulty: string;
-            status: string;
-            createdBy: string;
-            approvedBy: string | null;
-            generationMode: string;
-          };
-        }): QuestionRecord => {
-          const id = `manual-${questionStore.size + 1}`;
-          const now = new Date('2026-04-11T00:00:00.000Z');
-          const record: QuestionRecord = {
-            id,
-            ...data,
-            createdAt: now,
-            updatedAt: now,
-          };
-          questionStore.set(id, record);
-          return record;
-        },
-      ),
-    },
-    assessmentAttempt: {
-      findMany: jest.fn(
-        ({
-          where,
-        }: {
-          where: { nodeId: string; userId: string; isCorrect: boolean };
-        }) =>
-          attemptStore.filter(
-            (attempt) =>
-              attempt.nodeId === where.nodeId &&
-              attempt.userId === where.userId &&
-              attempt.isCorrect === where.isCorrect,
-          ),
-      ),
-      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
-        const record: AttemptRecord = {
-          id: `attempt-${attemptStore.length + 1}`,
-          nodeId: String(data.nodeId),
-          questionId: String(data.questionId),
-          userId: String(data.userId),
-          selectedOptionIndex: Number(data.selectedOptionIndex),
-          isCorrect: Boolean(data.isCorrect),
-          status: String(data.status),
-          createdAt: new Date('2026-04-11T00:00:00.000Z'),
-        };
-        attemptStore.push(record);
-        return record;
-      }),
-    },
-    skillTreeDraft: {
-      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
-        const record: DraftRecord = {
-          id: `draft-${draftStore.length + 1}`,
-          topic: readString(data.topic),
-          difficulty: readString(data.difficulty),
-          durationWeeks: readNumber(data.durationWeeks),
-          createdBy: readString(data.createdBy),
-          nodes: data.nodes,
-          edges: data.edges,
-          generationMode: readString(data.generationMode),
-          warning: typeof data.warning === 'string' ? data.warning : null,
-          createdAt: new Date('2026-04-11T00:00:00.000Z'),
-          updatedAt: new Date('2026-04-11T00:00:00.000Z'),
-        };
-        draftStore.push(record);
-        return record;
-      }),
-    },
-  };
-
+describe('Assessment editions and individual progress (PostgreSQL)', () => {
+  let f: Classroom;
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      controllers: [AssessmentController],
-      providers: [
-        AssessmentService,
-        {
-          provide: PrismaService,
-          useValue: prismaMock,
-        },
-      ],
-    })
-      .overrideGuard(AuthGuard)
-      .useValue({
-        canActivate: (context: {
-          switchToHttp: () => {
-            getRequest: () => { user?: { userId: string; role: string } };
-          };
-        }) => {
-          const request = context.switchToHttp().getRequest();
-          request.user = { userId: 'teacher-1', role: 'teacher' };
-          return true;
-        },
-      })
-      .compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
-    await app.listen(0, '127.0.0.1');
-  });
-
+    f = await fixture();
+  }, 20000);
   afterAll(async () => {
-    if (app) {
-      await app.close();
-    }
+    await f?.app.close();
   });
-
-  beforeEach(() => {
-    questionStore.clear();
-    attemptStore.length = 0;
-    draftStore.length = 0;
-    nodeStore.set('test-node-id', {
-      id: 'test-node-id',
-      title: 'React Hooks',
-      treeId: 'tree-1',
-      metadata: {
-        label: 'React Hooks',
-        description: 'Hook basics',
-        status: 'available',
-      },
+  const generate = (n: Item, extra: object = {}) =>
+    f.api<AssessmentGenerationResult>(
+      f.teacher,
+      'post',
+      f.questions(n) + '/generate',
+      { count: 2, ...extra },
+    );
+  const approve = (n: Item, q: Entity) =>
+    f.api<AssessmentQuestion>(
+      f.teacher,
+      'post',
+      f.questions(n) + '/' + q.id + '/approve',
+      {},
+    );
+  it('generates local drafts with a fallback count, rejects invalid input and hides pending material', async () => {
+    const n = await f.add('Basics');
+    await f.api(
+      f.teacher,
+      'post',
+      f.questions(n) + '/generate',
+      { count: 0 },
+      400,
+    );
+    const set = await generate(n, {
+      fallbackCount: 3,
+      createdBy: 'untrusted',
+      language: 'en',
     });
-    nodeStore.set('downstream-node-id', {
-      id: 'downstream-node-id',
-      title: 'React Effects',
-      treeId: 'tree-1',
-      metadata: {
-        label: 'React Effects',
-        description: 'Effect basics',
-        status: 'locked',
-      },
-    });
-  });
-
-  it('POST /nodes/:nodeId/assessments/generate 应该返回 mock 题目列表', async () => {
-    const nodeId = 'test-node-id';
-
-    const res = await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/generate`)
-      .send({
-        nodeTitle: 'React Hooks',
-        nodeDescription: 'Understand effect, state, and dependency updates.',
-        tags: ['react', 'hooks', 'frontend'],
-        difficulty: 'medium',
-        count: 2,
-        createdBy: 'test-teacher',
-        language: 'en',
-      })
-      .expect(201);
-
-    const body = res.body as AssessmentGenerationResult;
-
-    expect(body).toHaveProperty('nodeId', nodeId);
-    expect(body.generationMode).toBe('mock');
-    expect(Array.isArray(body.questions)).toBe(true);
-    expect(body.questions).toHaveLength(2);
-    expect(body.questions[0]).toMatchObject({
-      nodeId,
-      difficulty: 'medium',
+    expect(set).toMatchObject({ nodeId: n.id, generationMode: 'mock' });
+    expect(set.questions).toHaveLength(3);
+    expect(set.questions[0]).toMatchObject({
+      createdBy: f.teacher.user.userId,
+      pending: true,
       status: 'draft',
     });
+    await f.answer(f.alice, n, set.questions[0], 0, 400);
+    expect(await f.api(f.alice, 'get', f.questions(n))).toEqual([]);
   });
-
-  it('POST /nodes/:nodeId/assessments/generate 输入非法时应返回 400', async () => {
-    const nodeId = 'test-node-id';
-
-    await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/generate`)
-      .send({
-        nodeTitle: 'React Hooks',
-        count: 0,
-      })
-      .expect(400);
-  });
-
-  it('POST /nodes/:nodeId/assessments/manual 应该返回一条已审批题目', async () => {
-    const nodeId = 'test-node-id';
-
-    const res = await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/manual`)
-      .send({
-        prompt: 'When does useEffect run?',
-        options: [
-          'After every render',
-          'Only on mount',
-          'Only when dependencies change',
-          'Only on unmount',
-        ],
-        correctOptionIndex: 2,
-        difficulty: 'medium',
-        createdBy: 'manual-teacher',
-      })
-      .expect(201);
-
-    const body = res.body as AssessmentQuestion;
-
-    expect(body).toMatchObject({
-      nodeId,
-      prompt: 'When does useEffect run?',
+  it('creates approved manual questions with the teacher as author, and previews without recording a grade', async () => {
+    const n = await f.add('Preview');
+    const q = await f.api<AssessmentQuestion>(
+      f.teacher,
+      'post',
+      f.questions(n) + '/manual',
+      { ...f.item, createdBy: 'another' },
+    );
+    expect(q).toMatchObject({
       status: 'approved',
-      difficulty: 'medium',
-      createdBy: 'manual-teacher',
-      approvedBy: 'manual-teacher',
+      correctOptionIndex: 0,
+      createdBy: f.teacher.user.userId,
+      approvedBy: f.teacher.user.userId,
     });
-    expect(body.options).toHaveLength(4);
-    expect(body.correctOptionIndex).toBe(2);
-  });
-
-  it('POST /nodes/:nodeId/assessments/:questionId/approve 应该把草稿题设为已审批', async () => {
-    const nodeId = 'test-node-id';
-    const generateRes = await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/generate`)
-      .send({
-        nodeTitle: 'React Hooks',
-        nodeDescription: 'Understand effect, state, and dependency updates.',
-        difficulty: 'medium',
-        count: 1,
-        createdBy: 'test-teacher',
-      })
-      .expect(201);
-    const generated = generateRes.body as AssessmentGenerationResult;
-    const questionId = generated.questions[0]?.id;
-    expect(questionId).toBeDefined();
-
-    const approveRes = await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/${questionId}/approve`)
-      .send({})
-      .expect(201);
-    const body = approveRes.body as AssessmentQuestion;
-
-    expect(body.status).toBe('approved');
-    expect(body.approvedBy).toBe('teacher-1');
-  });
-
-  it('POST /nodes/:nodeId/assessments/answer 对草稿题应返回 400', async () => {
-    const nodeId = 'test-node-id';
-    const generateRes = await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/generate`)
-      .send({
-        nodeTitle: 'React Hooks',
-        difficulty: 'medium',
-        count: 1,
-        createdBy: 'test-teacher',
-      })
-      .expect(201);
-    const generated = generateRes.body as AssessmentGenerationResult;
-    const draftQuestionId = generated.questions[0]?.id;
-    expect(draftQuestionId).toBeDefined();
-
-    await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/answer`)
-      .send({
-        questionId: draftQuestionId,
-        selectedOptionIndex: 0,
-        userId: 'demo-user',
-      })
-      .expect(400);
-  });
-
-  it('POST /nodes/:nodeId/assessments/answer 应该返回判题结果', async () => {
-    const nodeId = 'test-node-id';
-
-    const manualRes = await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/manual`)
-      .send({
-        prompt: 'When does useEffect run?',
-        options: [
-          'After every render',
-          'Only on mount',
-          'Only when dependencies change',
-          'Only on unmount',
-        ],
-        correctOptionIndex: 2,
-        difficulty: 'medium',
-        createdBy: 'manual-teacher',
-      })
-      .expect(201);
-    const manualBody = manualRes.body as { id: string };
-
-    const res = await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/answer`)
-      .send({
-        questionId: manualBody.id,
-        selectedOptionIndex: 2,
-        userId: 'demo-user',
-      })
-      .expect(201);
-    const body = res.body as AssessmentAnswerResult;
-
-    expect(body).toMatchObject({
+    expect(await f.answer(f.teacher, n, q)).toMatchObject({
+      preview: true,
       isCorrect: true,
-      correctOptionIndex: 2,
+    });
+    expect(
+      await f.prisma.assessmentAttempt.count({ where: { nodeId: n.id } }),
+    ).toBe(0);
+    const list = await f.api<AssessmentQuestion[]>(
+      f.alice,
+      'get',
+      f.questions(n),
+    );
+    expect(list[0]).not.toHaveProperty('correctOptionIndex');
+  });
+  it('keeps two learners independent when the first completes A and unlocks B', async () => {
+    const a = await f.add('A'),
+      b = await f.add('B');
+    await f.edge(a, b);
+    const qa = await f.manual(a),
+      qb = await f.manual(b);
+    const wrong = await f.answer(f.alice, a, qa, 1);
+    expect(wrong).not.toHaveProperty('correctOptionIndex');
+    expect(wrong).toMatchObject({
+      isCorrect: false,
+      nextAction: 'retry',
+      nodeStatus: 'available',
+    });
+    const first = await f.answer(f.alice, a, qa);
+    expect(first).toMatchObject({
       nextAction: 'unlock',
       nodeStatus: 'mastered',
+      unlockedNodeIds: [b.id],
     });
-    expect(Array.isArray(body.unlockedNodeIds)).toBe(true);
+    await f.answer(f.alice, a, qa, 0, 400);
+    const bob = (await f.graph(f.bob)).nodes;
+    expect(bob.find((n) => n.id === a.id)?.metadata.status).toBe('available');
+    expect(bob.find((n) => n.id === b.id)?.metadata.status).toBe('locked');
+    await f.answer(f.bob, b, qb, 0, 400);
+    const next = await f.api<{ nodeStatus: string }>(
+      f.bob,
+      'post',
+      f.questions(a) + '/answer',
+      {
+        questionId: qa.id,
+        selectedOptionIndex: 0,
+        userId: f.alice.user.userId,
+      },
+    );
+    expect(next.nodeStatus).toBe('mastered');
+    expect(
+      await f.prisma.assessmentAttempt.count({
+        where: { nodeId: a.id, userId: f.bob.user.userId },
+      }),
+    ).toBe(1);
+    expect(await f.answer(f.bob, b, qb)).toMatchObject({
+      nodeStatus: 'mastered',
+    });
   });
-
-  it('POST /nodes/:nodeId/assessments/generate 支持自定义 AI 失败备用题数量', async () => {
-    const nodeId = 'test-node-id';
-
-    const res = await request(app.getHttpServer())
-      .post(`/nodes/${nodeId}/assessments/generate`)
-      .send({
-        nodeTitle: 'React Hooks',
-        difficulty: 'medium',
-        count: 1,
-        fallbackCount: 3,
-        createdBy: 'test-teacher',
-      })
-      .expect(201);
-    const body = res.body as AssessmentGenerationResult;
-
-    expect(body.generationMode).toBe('mock');
-    expect(body.questions).toHaveLength(3);
+  it('changes eligibility when dependencies change, preserving manual locks', async () => {
+    const a = await f.add('Root'),
+      b = await f.add('Other'),
+      c = await f.add('Join');
+    const qa = await f.manual(a),
+      qc = await f.manual(c);
+    await f.edge(a, c);
+    const edge = await f.edge(b, c);
+    await f.answer(f.alice, c, qc, 0, 400);
+    expect((await f.answer(f.alice, a, qa)).unlockedNodeIds).not.toContain(
+      c.id,
+    );
+    await f.api(f.teacher, 'delete', f.base + '/edges/' + edge.id);
+    expect((await f.answer(f.alice, c, qc)).nodeStatus).toBe('mastered');
+    const locked = await f.add('Teacher lock', true);
+    const q = await f.manual(locked);
+    const x = await f.edge(a, locked);
+    await f.api(f.teacher, 'delete', f.base + '/edges/' + x.id);
+    await f.answer(f.alice, locked, q, 0, 400);
+    await f.api(f.teacher, 'patch', f.base + '/nodes/' + locked.id, {
+      manualLocked: false,
+    });
+    expect((await f.answer(f.alice, locked, q)).nodeStatus).toBe('mastered');
+  });
+  it('publishes only after the last approval, allows re-answer, and preserves all historical attempts', async () => {
+    const n = await f.add('Versioned');
+    const old = await f.manual(n);
+    await f.answer(f.alice, n, old);
+    const requestId = randomUUID();
+    const url = f.questions(n) + '/regenerate';
+    const draft = await f.api<AssessmentGenerationResult>(
+      f.teacher,
+      'post',
+      url,
+      { count: 2, requestId, keepMastery: false },
+    );
+    const replay = await f.api<AssessmentGenerationResult>(
+      f.teacher,
+      'post',
+      url,
+      { count: 2, requestId },
+    );
+    expect(replay.questions.map((q) => q.id)).toEqual(
+      draft.questions.map((q) => q.id),
+    );
+    const [q1, q2] = draft.questions;
+    const staged = await approve(n, q1);
+    expect(staged).toMatchObject({
+      status: 'approved',
+      pending: true,
+      approvedBy: f.teacher.user.userId,
+    });
+    expect(await f.api(f.bob, 'get', f.questions(n))).toMatchObject([
+      { id: old.id },
+    ]);
+    await f.answer(f.bob, n, q1, 0, 400);
+    expect(await approve(n, q2)).toMatchObject({ pending: false });
+    await approve(n, q2);
+    await f.answer(f.bob, n, old, 0, 400);
+    expect(
+      (await f.answer(f.alice, n, q1, q1.correctOptionIndex)).nodeStatus,
+    ).toBe('available');
+    expect(
+      (await f.answer(f.alice, n, q2, q2.correctOptionIndex)).nodeStatus,
+    ).toBe('mastered');
+    expect(
+      await f.prisma.assessmentAttempt.count({ where: { nodeId: n.id } }),
+    ).toBe(3);
+    expect(
+      await f.prisma.learningCompletion.count({ where: { nodeId: n.id } }),
+    ).toBe(2);
+    const history = await f.api<Entity[]>(
+      f.teacher,
+      'get',
+      f.questions(n) + '/history',
+    );
+    expect(history).toHaveLength(3);
+  });
+  it('supports discarding a draft and carrying mastery only for students who earned it', async () => {
+    const n = await f.add('Retain');
+    const old = await f.manual(n);
+    await f.answer(f.bob, n, old);
+    const abandoned = await generate(n);
+    await f.api(
+      f.teacher,
+      'delete',
+      f.questions(n) + '/draft/' + abandoned.questions[0].version,
+    );
+    await f.api(
+      f.teacher,
+      'post',
+      f.questions(n) + '/' + abandoned.questions[0].id + '/approve',
+      {},
+      409,
+    );
+    const draft = await generate(n, { count: 1, keepMastery: true });
+    await approve(n, draft.questions[0]);
+    expect(
+      (await f.graph(f.bob)).nodes.find((x) => x.id === n.id)?.metadata.status,
+    ).toBe('mastered');
+    expect(
+      (await f.graph(f.alice)).nodes.find((x) => x.id === n.id)?.metadata
+        .status,
+    ).toBe('available');
+  });
+  it('accepts a manual batch atomically, deduplicates retries, and never grants mastery for a subset', async () => {
+    const n = await f.add('Two');
+    const url = f.questions(n) + '/manual/batch';
+    const batch = {
+      requestId: randomUUID(),
+      questions: [f.item, { ...f.item, prompt: 'Again' }],
+    };
+    await f.api(
+      f.teacher,
+      'post',
+      url,
+      { ...batch, questions: [f.item, { ...f.item, options: [] }] },
+      400,
+    );
+    expect(
+      await f.prisma.assessmentQuestion.count({ where: { nodeId: n.id } }),
+    ).toBe(0);
+    const [first, repeated] = await Promise.all([
+      f.api<Entity[]>(f.teacher, 'post', url, batch),
+      f.api<Entity[]>(f.teacher, 'post', url, batch),
+    ]);
+    expect(first).toEqual(repeated);
+    expect(
+      await f.prisma.assessmentQuestion.count({ where: { nodeId: n.id } }),
+    ).toBe(2);
+    expect((await f.answer(f.alice, n, first[0])).nodeStatus).toBe('available');
+    await f.answer(f.alice, n, first[0], 1, 400);
+    expect((await f.answer(f.alice, n, first[1])).nodeStatus).toBe('mastered');
+  });
+  it('resumes unfinished reviews on restore but does not re-open an already published draft', async () => {
+    const n = await f.add('Saved review');
+    await f.manual(n);
+    const draft = await generate(n, { count: 2, keepMastery: true });
+    await approve(n, draft.questions[0]);
+    const snap = await f.api(f.teacher, 'post', f.base + '/versions', {
+      name: 'Work in progress',
+    });
+    await f.api(f.teacher, 'delete', f.base + '/nodes/' + n.id);
+    const restore = async () =>
+      f.api(f.teacher, 'post', f.base + '/versions/' + snap.id + '/restore', {
+        expectedRevision: (await f.graph()).revision,
+      });
+    await restore();
+    const review = await f.api<AssessmentQuestion[]>(
+      f.teacher,
+      'get',
+      f.questions(n),
+    );
+    expect(review.filter((q) => q.pending)).toHaveLength(2);
+    expect(
+      review.filter((q) => q.pending && q.status === 'draft'),
+    ).toHaveLength(1);
+    await approve(n, draft.questions[1]);
+    await restore();
+    const restored = await f.api<AssessmentQuestion[]>(
+      f.teacher,
+      'get',
+      f.questions(n),
+    );
+    expect(restored).toHaveLength(1);
+    expect(restored[0].pending).toBe(false);
+  });
+  it('serializes two simultaneous final answers', async () => {
+    await f.api(f.teacher, 'post', f.base + '/versions', {
+      name: 'Before adding new lesson',
+    });
+    const n = await f.add('Parallel');
+    const questions = await Promise.all([f.manual(n), f.manual(n, 'Two')]);
+    const active = await f.api<Entity[]>(f.alice, 'get', f.questions(n));
+    expect(active.map((q) => q.id).sort()).toEqual(
+      questions.map((q) => q.id).sort(),
+    );
+    const answers = await Promise.all(
+      questions.map((q) => f.answer(f.alice, n, q)),
+    );
+    expect(answers.map((r) => r.nodeStatus).sort()).toEqual([
+      'available',
+      'mastered',
+    ]);
+    expect(
+      await f.prisma.learningCompletion.count({ where: { nodeId: n.id } }),
+    ).toBe(1);
+  });
+  it('only allows self-completion on lessons without a current assessment', async () => {
+    const n = await f.add('Reading');
+    const path = f.base + '/nodes/' + n.id + '/complete';
+    await f.api(f.alice, 'post', path, { version: n.quizVersion });
+    expect(
+      (await f.graph()).nodes.find((x) => x.id === n.id)?.metadata.status,
+    ).toBe('mastered');
+    const q = await f.manual(n);
+    await f.api(f.alice, 'post', path, { version: n.quizVersion + 1 }, 400);
+    expect((await f.answer(f.alice, n, q)).nodeStatus).toBe('mastered');
+  });
+  it('does not allow another course owner to manage the quiz', async () => {
+    const other = await f.register('teacher');
+    const n = await f.add('Own');
+    await f.api(other, 'post', f.questions(n) + '/manual', f.item, 403);
+    await f.api(f.bob, 'post', f.questions(n) + '/generate', { count: 1 }, 403);
   });
 });

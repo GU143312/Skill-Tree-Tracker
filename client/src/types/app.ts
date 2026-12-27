@@ -12,7 +12,8 @@ export type CourseSummary = {
   title: string;
   description?: string | null;
   ownerUserId: string;
-  status: 'draft';
+  status: 'draft' | 'published' | 'archived';
+  myPersonalTreeId?: string | null;
   officialTreeId: string;
   officialTree: {
     id: string;
@@ -24,7 +25,7 @@ export type CourseSummary = {
   owner?: {
     id: string;
     displayName: string;
-    email: string;
+    email?: string;
   };
   canEditOfficialTree?: boolean;
 };

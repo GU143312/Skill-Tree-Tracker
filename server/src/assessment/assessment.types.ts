@@ -17,6 +17,8 @@ export interface AssessmentQuestion {
   prompt: string;
   options: string[];
   correctOptionIndex: number;
+  version?: number;
+  pending?: boolean;
   difficulty: QuestionDifficulty;
   status: QuestionStatus;
   createdBy: string;
@@ -37,12 +39,13 @@ export type AttemptStatus = 'passed' | 'failed';
 
 export interface AssessmentAnswerResult {
   isCorrect: boolean;
-  correctOptionIndex: number;
+  correctOptionIndex?: number;
   nextAction: 'unlock' | 'scaffold' | 'retry';
   nodeStatus: SkillTreeNodeStatus;
   unlockedNodeIds: string[];
   scaffoldQuestions: AssessmentQuestion[];
-  attemptId: string;
+  attemptId: string | null;
+  preview?: boolean;
 }
 
 export interface AssessmentAttempt {

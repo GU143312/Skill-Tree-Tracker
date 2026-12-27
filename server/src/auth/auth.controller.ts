@@ -11,57 +11,31 @@ import { AuthService } from './auth.service';
 import { AuthGuard } from './auth.guard';
 import type { AuthenticatedRequest } from './auth.types';
 
-type LoginBody = {
-  email?: string;
-  password?: string;
-};
-
-type RegisterBody = {
-  email?: string;
-  password?: string;
-  displayName?: string;
-  role?: string;
-};
+import { loginBodySchema, registerBodySchema } from './auth.schema';
 
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('login')
-  async login(@Body() body: LoginBody) {
-    const email = body.email?.trim().toLowerCase();
-    const password = body.password?.trim();
-
-    if (!email || !password) {
-      throw new BadRequestException('Email and password are required.');
-    }
-
-    return this.authService.validateLogin(email, password);
+  async login(@Body() body: unknown) {
+    const parsed = loginBodySchema.safeParse(body);
+    if (!parsed.success)
+      throw new BadRequestException('Enter a valid email and password.');
+    return this.authService.validateLogin(
+      parsed.data.email,
+      parsed.data.password,
+    );
   }
 
   @Post('register')
-  async register(@Body() body: RegisterBody) {
-    const email = body.email?.trim().toLowerCase();
-    const password = body.password?.trim();
-    const displayName = body.displayName?.trim();
-    const role = body.role?.trim().toLowerCase();
-
-    if (!email || !password || !displayName || !role) {
+  async register(@Body() body: unknown) {
+    const parsed = registerBodySchema.safeParse(body);
+    if (!parsed.success)
       throw new BadRequestException(
-        'Email, password, displayName, and role are required.',
+        'Check your email, password (6–128 characters), display name (1–80 characters) and role.',
       );
-    }
-
-    if (role !== 'teacher' && role !== 'student') {
-      throw new BadRequestException('Role must be either teacher or student.');
-    }
-
-    return this.authService.register({
-      email,
-      password,
-      displayName,
-      role,
-    });
+    return this.authService.register(parsed.data);
   }
 
   @Get('me')

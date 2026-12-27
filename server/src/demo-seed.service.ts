@@ -12,6 +12,11 @@ export class DemoSeedService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    if (
+      process.env.ENABLE_DEMO_SEED !== 'true' ||
+      process.env.NODE_ENV === 'production'
+    )
+      return;
     if (!(await this.prisma.ensureReady())) {
       this.logger.warn(
         'Skipping demo account seed because database is unavailable.',
@@ -35,19 +40,10 @@ export class DemoSeedService implements OnModuleInit {
     ];
 
     try {
-      await this.prisma.user.updateMany({
-        where: { role: 'designer' },
-        data: { role: 'teacher' },
-      });
-
       for (const demoUser of demoUsers) {
         await this.prisma.user.upsert({
           where: { email: demoUser.email },
-          update: {
-            passwordHash: this.authService.buildPasswordHash(demoUser.password),
-            displayName: demoUser.displayName,
-            role: demoUser.role,
-          },
+          update: {},
           create: {
             email: demoUser.email,
             passwordHash: this.authService.buildPasswordHash(demoUser.password),

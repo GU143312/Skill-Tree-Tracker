@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { User } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { hashPassword, signJwt, verifyJwt, verifyPassword } from './auth.utils';
@@ -33,10 +34,17 @@ function normalizeRole(role: string): UserRole {
   return 'student';
 }
 
+const sessionKey = randomUUID();
+function configuredSecret() {
+  const value = process.env.JWT_SECRET?.trim();
+  if (!value && process.env.NODE_ENV === 'production')
+    throw new Error('Set JWT_SECRET for production.');
+  return value || sessionKey;
+}
+
 @Injectable()
 export class AuthService {
-  private readonly jwtSecret =
-    process.env.JWT_SECRET?.trim() || 'skill-tree-demo-secret-change-me';
+  private readonly jwtSecret = configuredSecret();
   private readonly jwtTtlSeconds = Number(
     process.env.JWT_TTL_SECONDS || 60 * 60 * 12,
   );

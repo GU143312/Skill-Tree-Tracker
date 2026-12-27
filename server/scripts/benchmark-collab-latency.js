@@ -2,11 +2,11 @@ const { performance } = require('node:perf_hooks');
 const Y = require('yjs');
 const { HocuspocusProvider } = require('@hocuspocus/provider');
 
-const wsUrl = (process.env.WS_URL || 'ws://localhost:3002').trim();
+const wsUrl = (process.env.WS_URL || 'ws://127.0.0.1:3001/collab').trim();
 const rounds = Number(process.env.ROUNDS || 30);
 const maxLatencyMs = Number(process.env.MAX_LATENCY_MS || 200);
 const treeId = (process.env.TREE_ID || 'latency-benchmark').trim();
-const documentName = treeId.startsWith('tree:') ? treeId : `tree:${treeId}`;
+const documentName = `test:${treeId}`;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));

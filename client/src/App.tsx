@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import LoginScreen from './components/LoginScreen';
 import CourseDashboard from './components/CourseDashboard';
-import TreeWorkspace from './components/TreeWorkspace';
+const TreeWorkspace = lazy(() => import('./components/TreeWorkspace'));
 import LanguageSwitcher from './components/LanguageSwitcher';
 import { ApiError, buildAuthHeaders, fetchJson } from './lib/api';
 import { I18nProvider, useI18n } from './lib/i18n';
@@ -65,10 +73,8 @@ function loadPersistedAuth(): PersistedAuthState | null {
 function AppContent() {
   const { ts } = useI18n();
   const persistedAuth = useMemo(loadPersistedAuth, []);
-  const [accessToken, setAccessToken] = useState<string | null>(
-    persistedAuth?.accessToken ?? null,
-  );
-  const [user, setUser] = useState<AuthUser | null>(persistedAuth?.user ?? null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(Boolean(persistedAuth));
   const [authError, setAuthError] = useState<string | null>(null);
   const [courses, setCourses] = useState<CourseSummary[]>([]);
@@ -76,10 +82,15 @@ function AppContent() {
   const [coursesError, setCoursesError] = useState<string | null>(null);
   const [selectedWorkspace, setSelectedWorkspace] =
     useState<WorkspaceSelection | null>(null);
-  const [permissionsCourseId, setPermissionsCourseId] = useState<string | null>(null);
-  const [permissions, setPermissions] = useState<StudentOfficialEditPermission[]>([]);
+  const [permissionsCourseId, setPermissionsCourseId] = useState<string | null>(
+    null,
+  );
+  const [permissions, setPermissions] = useState<
+    StudentOfficialEditPermission[]
+  >([]);
   const [permissionsLoading, setPermissionsLoading] = useState(false);
 
+  const generation = useRef(0);
   const persistAuth = useCallback((nextAuth: PersistedAuthState | null) => {
     if (!nextAuth) {
       window.localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -90,6 +101,8 @@ function AppContent() {
   }, []);
 
   const handleLogout = useCallback(() => {
+    generation.current++;
+    setAuthLoading(false);
     setAccessToken(null);
     setUser(null);
     setCourses([]);
@@ -111,12 +124,17 @@ function AppContent() {
   const refreshCourses = useCallback(async () => {
     if (!accessToken) return;
 
+    const current = generation.current;
     setCoursesLoading(true);
     setCoursesError(null);
     try {
-      const nextCourses = await fetchJson<CourseSummary[]>(`${apiBaseUrl}/courses`, {
-        headers: buildAuthHeaders(accessToken),
-      });
+      const nextCourses = await fetchJson<CourseSummary[]>(
+        `${apiBaseUrl}/courses`,
+        {
+          headers: buildAuthHeaders(accessToken),
+        },
+      );
+      if (current !== generation.current) return;
       setCourses(nextCourses);
       setSelectedWorkspace((currentSelected) => {
         if (!currentSelected) return currentSelected;
@@ -148,16 +166,20 @@ function AppContent() {
       return;
     }
     const restoredToken = restoredAuth.accessToken;
+    const current = generation.current;
 
     let cancelled = false;
 
     async function restoreAuth() {
       try {
-        const restoredUser = await fetchJson<AuthUser>(`${apiBaseUrl}/auth/me`, {
-          headers: buildAuthHeaders(restoredToken),
-        });
+        const restoredUser = await fetchJson<AuthUser>(
+          `${apiBaseUrl}/auth/me`,
+          {
+            headers: buildAuthHeaders(restoredToken),
+          },
+        );
 
-        if (cancelled) return;
+        if (cancelled || current !== generation.current) return;
 
         setAccessToken(restoredToken);
         setUser(restoredUser);
@@ -166,9 +188,9 @@ function AppContent() {
           user: restoredUser,
         });
       } catch {
-        if (cancelled) return;
+        if (cancelled || current !== generation.current) return;
         handleLogout();
-        setAuthError(ts('登录状态已失效，请重新登录。'));
+        setAuthError('登录已过期 · Session expired');
       } finally {
         if (!cancelled) {
           setAuthLoading(false);
@@ -181,7 +203,7 @@ function AppContent() {
     return () => {
       cancelled = true;
     };
-  }, [handleLogout, persistAuth, persistedAuth, ts]);
+  }, [handleLogout, persistAuth, persistedAuth]);
 
   useEffect(() => {
     if (!accessToken || !user) return;
@@ -194,11 +216,14 @@ function AppContent() {
       setAuthError(null);
 
       try {
-        const result = await fetchJson<LoginResult>(`${apiBaseUrl}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }),
-        });
+        const result = await fetchJson<LoginResult>(
+          `${apiBaseUrl}/auth/login`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+          },
+        );
 
         setAccessToken(result.accessToken);
         setUser(result.user);
@@ -226,11 +251,14 @@ function AppContent() {
       setAuthError(null);
 
       try {
-        const result = await fetchJson<LoginResult>(`${apiBaseUrl}/auth/register`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(params),
-        });
+        const result = await fetchJson<LoginResult>(
+          `${apiBaseUrl}/auth/register`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+          },
+        );
 
         setAccessToken(result.accessToken);
         setUser(result.user);
@@ -255,13 +283,16 @@ function AppContent() {
 
       let createdCourse: CourseSummary;
       try {
-        createdCourse = await fetchJson<CourseSummary>(`${apiBaseUrl}/courses`, {
-          method: 'POST',
-          headers: buildAuthHeaders(accessToken, {
-            'Content-Type': 'application/json',
-          }),
-          body: JSON.stringify(params),
-        });
+        createdCourse = await fetchJson<CourseSummary>(
+          `${apiBaseUrl}/courses`,
+          {
+            method: 'POST',
+            headers: buildAuthHeaders(accessToken, {
+              'Content-Type': 'application/json',
+            }),
+            body: JSON.stringify(params),
+          },
+        );
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           handleAuthError(ts('登录状态已失效，请重新登录。'));
@@ -293,7 +324,8 @@ function AppContent() {
           isStudent && canEditAsStudent
             ? ts('官方树 · 已授权编辑')
             : ts('官方树'),
-        initialAccessMode: isTeacher || canEditAsStudent ? 'editable' : 'readonly',
+        initialAccessMode:
+          isTeacher || canEditAsStudent ? 'editable' : 'readonly',
       });
     },
     [ts, user?.role],
@@ -321,7 +353,9 @@ function AppContent() {
       }
 
       setCourses((currentCourses) =>
-        currentCourses.filter((currentCourse) => currentCourse.id !== course.id),
+        currentCourses.filter(
+          (currentCourse) => currentCourse.id !== course.id,
+        ),
       );
       setSelectedWorkspace((currentSelected) =>
         currentSelected?.course.id === course.id ? null : currentSelected,
@@ -342,12 +376,11 @@ function AppContent() {
 
       setPermissionsLoading(true);
       try {
-        const nextPermissions = await fetchJson<StudentOfficialEditPermission[]>(
-          `${apiBaseUrl}/courses/${course.id}/students`,
-          {
-            headers: buildAuthHeaders(accessToken),
-          },
-        );
+        const nextPermissions = await fetchJson<
+          StudentOfficialEditPermission[]
+        >(`${apiBaseUrl}/courses/${course.id}/students`, {
+          headers: buildAuthHeaders(accessToken),
+        });
         setPermissionsCourseId(course.id);
         setPermissions(nextPermissions);
       } catch (error) {
@@ -373,16 +406,17 @@ function AppContent() {
       }
 
       try {
-        const updatedPermission = await fetchJson<StudentOfficialEditPermission>(
-          `${apiBaseUrl}/courses/${course.id}/students/${studentUserId}/official-edit`,
-          {
-            method: 'PATCH',
-            headers: buildAuthHeaders(accessToken, {
-              'Content-Type': 'application/json',
-            }),
-            body: JSON.stringify({ canEditOfficialTree }),
-          },
-        );
+        const updatedPermission =
+          await fetchJson<StudentOfficialEditPermission>(
+            `${apiBaseUrl}/courses/${course.id}/students/${studentUserId}/official-edit`,
+            {
+              method: 'PATCH',
+              headers: buildAuthHeaders(accessToken, {
+                'Content-Type': 'application/json',
+              }),
+              body: JSON.stringify({ canEditOfficialTree }),
+            },
+          );
         setPermissions((currentPermissions) =>
           currentPermissions.map((permission) =>
             permission.studentUserId === studentUserId
@@ -416,18 +450,30 @@ function AppContent() {
 
   if (selectedWorkspace) {
     return (
-      <TreeWorkspace
-        apiBaseUrl={apiBaseUrl}
-        collabUrl={collabUrl}
-        token={accessToken}
-        user={user}
-        course={selectedWorkspace.course}
-        treeId={selectedWorkspace.treeId}
-        treeLabel={selectedWorkspace.treeLabel}
-        initialAccessMode={selectedWorkspace.initialAccessMode}
-        onBack={() => setSelectedWorkspace(null)}
-        onAuthError={handleAuthError}
-      />
+      <Suspense
+        fallback={
+          <div className="loading-screen" role="status">
+            Loading…
+          </div>
+        }
+      >
+        <TreeWorkspace
+          key={selectedWorkspace.treeId}
+          apiBaseUrl={apiBaseUrl}
+          collabUrl={collabUrl}
+          token={accessToken}
+          user={user}
+          course={selectedWorkspace.course}
+          treeId={selectedWorkspace.treeId}
+          treeLabel={selectedWorkspace.treeLabel}
+          initialAccessMode={selectedWorkspace.initialAccessMode}
+          onBack={() => {
+            setSelectedWorkspace(null);
+            void refreshCourses();
+          }}
+          onAuthError={handleAuthError}
+        />
+      </Suspense>
     );
   }
 
@@ -444,6 +490,30 @@ function AppContent() {
       onLogout={handleLogout}
       onOpenOfficialTree={handleOpenOfficialTree}
       onCreateCourse={handleCreateCourse}
+      onChangeStatus={async (course, status) => {
+        try {
+          const saved = await fetchJson<CourseSummary>(
+            `${apiBaseUrl}/courses/${course.id}/status`,
+            {
+              method: 'PATCH',
+              headers: buildAuthHeaders(accessToken, {
+                'Content-Type': 'application/json',
+              }),
+              body: JSON.stringify({ status }),
+            },
+          );
+          setCourses((current) =>
+            current.map((c) => (c.id === saved.id ? saved : c)),
+          );
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401)
+            handleAuthError(ts('登录状态已失效，请重新登录。'));
+          else
+            setCoursesError(
+              error instanceof Error ? error.message : String(error),
+            );
+        }
+      }}
       onDeleteCourse={handleDeleteCourse}
       onLoadPermissions={handleLoadPermissions}
       onSetOfficialEditPermission={handleSetOfficialEditPermission}

@@ -14,6 +14,7 @@ type FuzzPrismaMock = {
   $executeRaw: jest.Mock<Promise<number>, unknown[]>;
   $queryRaw: jest.Mock<Promise<Array<{ exists: boolean }>>, unknown[]>;
   tree: {
+    update: jest.Mock;
     findUnique: jest.Mock<Promise<unknown>, unknown[]>;
     create: jest.Mock;
   };
@@ -116,6 +117,7 @@ function createFuzzHarness(nodeIds: string[]) {
       ]);
     }),
     tree: {
+      update: jest.fn(),
       findUnique: jest.fn((args?: { include?: { nodes?: unknown } }) => {
         const nodeFilter = args?.include?.nodes as
           | { where?: { id?: { in?: string[] } } }

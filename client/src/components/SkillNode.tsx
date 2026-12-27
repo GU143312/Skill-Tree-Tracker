@@ -133,10 +133,10 @@ function SkillNode({ data, selected }: NodeProps<SkillNodeData>) {
               {data.label}
             </div>
             <div
-              className="mt-1 text-xs"
+              className="mt-1 truncate text-xs"
               style={{ color: current.subtitleColor }}
             >
-              {data.subtitle ?? ts('Skill node')}
+              {data.subtitle || ts('Skill node')}
             </div>
           </div>
 
@@ -153,10 +153,10 @@ function SkillNode({ data, selected }: NodeProps<SkillNodeData>) {
         </div>
 
         <div
-          className="mt-3 text-xs leading-5"
+          className="mt-3 line-clamp-3 text-xs leading-5"
           style={{ color: current.descriptionColor }}
         >
-          {data.description ?? ts('Click this node to view more details.')}
+          {data.description || ts('Click this node to view more details.')}
         </div>
       </div>
 

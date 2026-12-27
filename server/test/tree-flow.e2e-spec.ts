@@ -1,15 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return */
 
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma.service';
 
-// 如果环境变量未设置，跳过整个测试套件（适用于 CI 配置错误或本地忘记配置）
-const maybeDescribe = process.env.DATABASE_URL ? describe : describe.skip;
-
-maybeDescribe('Skill Tree Workflow (E2E)', () => {
+describe('Skill Tree Workflow (E2E)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let studentToken: string;
@@ -25,7 +22,6 @@ maybeDescribe('Skill Tree Workflow (E2E)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
-    app.useGlobalPipes(new ValidationPipe());
     await app.init();
 
     prisma = app.get<PrismaService>(PrismaService);
@@ -182,6 +178,11 @@ maybeDescribe('Skill Tree Workflow (E2E)', () => {
         .expect(201);
       const createdNodeId = nodeRes.body.id as string;
 
+      await request(app.getHttpServer())
+        .patch(`/courses/${createdCourseId}/status`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ status: 'published' })
+        .expect(200);
       const forkRes = await request(app.getHttpServer())
         .post(`/courses/${createdCourseId}/fork`)
         .set('Authorization', `Bearer ${studentToken}`)

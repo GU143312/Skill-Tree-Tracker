@@ -41,6 +41,15 @@ export class CourseController {
     return this.courseService.getCourse(req.user!, courseId);
   }
 
+  @Patch(':courseId/status')
+  status(
+    @Req() req: AuthenticatedRequest,
+    @Param('courseId') id: string,
+    @Body() body: { status: string },
+  ) {
+    return this.courseService.setStatus(req.user!, id, body.status);
+  }
+
   @Delete(':courseId')
   async deleteCourse(
     @Req() req: AuthenticatedRequest,

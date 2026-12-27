@@ -2,27 +2,292 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+:root {
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    Arial,
     sans-serif;
+  font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: #f2f6f0;
+  --ink: #173d35;
+  --accent: #10694f;
+  --forest: #0a4c3e;
+  --sage: #e0f1e7;
+  --subtle: #536c63;
+  --line: #d9e5dd;
+  --paper: #f5f8f4;
+  --danger: #a03931;
+  color: var(--ink);
+  background: var(--paper);
 }
-
+body {
+  margin: 0;
+  min-width: 300px;
+}
 #root {
-  width: 100vw;
-  height: 100vh;
+  min-height: 100vh;
 }
-
-.react-flow__node {
+.st {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.st :is(h1, h2, h3, h4, strong, b) {
+  font-weight: 650;
+  line-height: 1.34;
+}
+.st h1 {
+  font-size: clamp(21px, 2.4vw, 34px);
+  letter-spacing: -0.035em;
+}
+.st h2 {
+  font-size: 21px;
+  letter-spacing: -0.025em;
+}
+.st h3 {
+  font-size: 17px;
+}
+.st h4 {
+  font-size: 14px;
+}
+.st :is(.muted, small) {
+  font-size: 13px;
+  color: var(--subtle);
+  font-weight: 400;
+}
+.st small {
+  display: block;
+}
+.st .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.st .stack.compact {
+  gap: 8px;
+}
+.st .row,
+.st .actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.st .row > * {
+  min-width: 0;
+}
+.st .actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.st .spread {
+  justify-content: space-between;
+}
+.st .fill {
+  flex: 1;
+  min-width: 0;
+}
+.st button:not(.react-flow__controls-button),
+.st .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 37px;
+  padding: 7px 13px;
+  border: 1px solid #c9dacf;
+  border-radius: 9px;
+  background: #fff;
+  color: #244e43;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  line-height: 1.45;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.st button:not(:disabled, .react-flow__controls-button):hover,
+.st .button:hover {
+  background: #f1f7f2;
+  border-color: #83aa97;
+}
+.st button.primary,
+.st .button.primary {
+  color: white;
+  background: var(--accent);
+  border-color: transparent;
+}
+.st button.primary:not(:disabled):hover,
+.st .button.primary:hover {
+  background: var(--forest);
+}
+.st button.link {
+  padding: 3px 0;
+  min-height: 25px;
+  border-color: transparent;
+  color: var(--accent);
   background: transparent;
-  border: none;
-  box-shadow: none;
+  justify-content: flex-start;
+  text-align: left;
 }
-
-.react-flow__attribution {
-  background: rgba(255, 255, 255, 0.9);
+.st button.link:not(:disabled):hover {
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+}
+.st button.danger {
+  color: var(--danger);
+  border-color: #e9cec8;
+}
+.st button.danger:not(:disabled):hover {
+  border-color: var(--danger);
+  background: #fff7f5;
+}
+.st :is(button:disabled, input:disabled, select:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.st button[aria-pressed='true'] {
+  background: var(--sage);
+  border-color: #88af9e;
+}
+.st :is(button, input, select, textarea, a, summary, [tabindex]):focus-visible {
+  outline: 3px solid #279b83;
+  outline-offset: 3px;
+}
+.st :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  background: white;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--ink);
+  border: 1px solid #bccfc3;
+  border-radius: 9px;
+  min-height: 40px;
+}
+.st textarea {
+  resize: vertical;
+}
+.st :is(input[type='checkbox'], input[type='radio']) {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.st label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+  color: #3d584f;
+  font-size: 13px;
+}
+.st .check,
+.st .choice,
+.st .option-input {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.st fieldset {
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 12px;
+  min-width: 0;
+}
+.st fieldset.plain {
+  padding: 0;
+  border: 0;
+}
+.st .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex: none;
+  font-weight: 600;
+  line-height: 1.45;
+  font-size: 12px;
+  color: var(--subtle);
+  background: #edf1ed;
+  border-radius: 20px;
+  padding: 4px 10px;
+}
+.st .available,
+.st .badge.positive {
+  color: #155542;
+  background: #dff1e5;
+}
+.st .mastered {
+  color: white;
+  background: #13644e;
+}
+.st .alert,
+.st .warning,
+.st .ok {
+  padding: 10px 14px;
+  color: #943329;
+  background: #fff0ec;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.st .warning {
+  color: #815413;
+  background: #fff5dc;
+}
+.st .ok {
+  color: #155d48;
+  background: #e4f6ea;
+}
+.st summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.st progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--line);
+  accent-color: var(--accent);
+}
+.st progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.st progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 8px;
+}
+.loading-screen {
+  padding: 10vh 20px;
+  display: grid;
+  place-items: center;
+  gap: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -17,7 +17,14 @@ type Props = {
   onRefresh: () => Promise<void>;
   onLogout: () => void;
   onOpenOfficialTree: (course: CourseSummary) => void;
-  onCreateCourse: (params: { title: string; description?: string }) => Promise<void>;
+  onCreateCourse: (params: {
+    title: string;
+    description?: string;
+  }) => Promise<void>;
+  onChangeStatus?: (
+    course: CourseSummary,
+    status: CourseSummary['status'],
+  ) => Promise<void>;
   onDeleteCourse: (course: CourseSummary) => Promise<void>;
   onLoadPermissions: (course: CourseSummary) => Promise<void>;
   onSetOfficialEditPermission: (
@@ -40,6 +47,7 @@ function CourseDashboard({
   onOpenOfficialTree,
   onCreateCourse,
   onDeleteCourse,
+  onChangeStatus,
   onLoadPermissions,
   onSetOfficialEditPermission,
 }: Props) {
@@ -91,7 +99,7 @@ function CourseDashboard({
               letterSpacing: '0.01em',
             }}
           >
-            Skill Tree Tracker Pro
+            Skill Tree Tracker
           </div>
           <div
             style={{
@@ -197,7 +205,13 @@ function CourseDashboard({
               />
 
               <div style={{ position: 'relative' }}>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: '#40544a' }}>
+                <div
+                  style={{
+                    fontSize: '18px',
+                    fontWeight: 700,
+                    color: '#40544a',
+                  }}
+                >
                   {ts('新建课程')}
                 </div>
                 <div
@@ -326,7 +340,13 @@ function CourseDashboard({
                 }}
               >
                 <div>
-                  <div style={{ fontSize: '22px', fontWeight: 700, color: '#40544a' }}>
+                  <div
+                    style={{
+                      fontSize: '22px',
+                      fontWeight: 700,
+                      color: '#40544a',
+                    }}
+                  >
                     {isTeacher ? ts('我的课程') : ts('课程列表')}
                   </div>
                   <div
@@ -338,9 +358,13 @@ function CourseDashboard({
                     }}
                   >
                     {isTeacher
-                      ? ts('选择课程进入官方技能树，或为学生开放官方树编辑权限。')
+                      ? ts(
+                          '选择课程进入官方技能树，或为学生开放官方树编辑权限。',
+                        )
                       : isStudent
-                        ? ts('学生可查看官方树，并通过已解锁节点的题目推进学习进度。')
+                        ? ts(
+                            '学生可查看官方树，并通过已解锁节点的题目推进学习进度。',
+                          )
                         : ts('查看可用课程。')}
                   </div>
                 </div>
@@ -354,7 +378,9 @@ function CourseDashboard({
                     padding: '12px 14px',
                   }}
                 >
-                  <div style={{ fontSize: '12px', color: '#7b8e84' }}>{ts('课程数量')}</div>
+                  <div style={{ fontSize: '12px', color: '#7b8e84' }}>
+                    {ts('课程数量')}
+                  </div>
                   <div
                     style={{
                       marginTop: '4px',
@@ -389,6 +415,7 @@ function CourseDashboard({
                   courses.map((course) => (
                     <div
                       key={course.id}
+                      data-course-id={course.id}
                       style={{
                         border: '1px solid #dae4dc',
                         borderRadius: '18px',
@@ -436,7 +463,28 @@ function CourseDashboard({
                                 textTransform: 'capitalize',
                               }}
                             >
-                              {course.status}
+                              {isTeacher && onChangeStatus ? (
+                                <select
+                                  aria-label="Course status"
+                                  value={course.status}
+                                  onChange={(e) =>
+                                    void onChangeStatus(
+                                      course,
+                                      e.target.value as CourseSummary['status'],
+                                    )
+                                  }
+                                >
+                                  <option value="draft">Draft · 草稿</option>
+                                  <option value="published">
+                                    Publish · 发布
+                                  </option>
+                                  <option value="archived">
+                                    Archive · 归档
+                                  </option>
+                                </select>
+                              ) : (
+                                course.status
+                              )}
                             </span>
                           </div>
                           <div
@@ -463,13 +511,22 @@ function CourseDashboard({
                             lineHeight: 1.7,
                           }}
                         >
-                          <div>{ts('官方树：')}{course.officialTree.title}</div>
                           <div>
-                            {ts('教师：')}{course.owner ? course.owner.displayName : ts('未分配')}
+                            {ts('官方树：')}
+                            {course.officialTree.title}
+                          </div>
+                          <div>
+                            {ts('教师：')}
+                            {course.owner
+                              ? course.owner.displayName
+                              : ts('未分配')}
                           </div>
                           {isStudent && (
                             <div>
-                              {ts('权限：')}{course.canEditOfficialTree ? ts('已授权编辑') : ts('只读访问')}
+                              {ts('权限：')}
+                              {course.canEditOfficialTree
+                                ? ts('已授权编辑')
+                                : ts('只读访问')}
                             </div>
                           )}
                         </div>
@@ -507,13 +564,15 @@ function CourseDashboard({
                           <button
                             onClick={() => {
                               setPermissionError(null);
-                              void onLoadPermissions(course).catch((loadError) => {
-                                setPermissionError(
-                                  loadError instanceof Error
-                                    ? loadError.message
-                                    : String(loadError),
-                                );
-                              });
+                              void onLoadPermissions(course).catch(
+                                (loadError) => {
+                                  setPermissionError(
+                                    loadError instanceof Error
+                                      ? loadError.message
+                                      : String(loadError),
+                                  );
+                                },
+                              );
                             }}
                             style={{
                               border: '1px solid #cfddd4',
@@ -561,11 +620,15 @@ function CourseDashboard({
                               color: '#b95d66',
                               padding: '9px 14px',
                               cursor:
-                                deletingCourseId === course.id ? 'not-allowed' : 'pointer',
+                                deletingCourseId === course.id
+                                  ? 'not-allowed'
+                                  : 'pointer',
                               fontWeight: 700,
                             }}
                           >
-                            {deletingCourseId === course.id ? ts('删除中...') : ts('删除课程')}
+                            {deletingCourseId === course.id
+                              ? ts('删除中...')
+                              : ts('删除课程')}
                           </button>
                         )}
                       </div>
@@ -626,7 +689,13 @@ function CourseDashboard({
                             </div>
                           )}
 
-                          <div style={{ marginTop: '12px', display: 'grid', gap: '10px' }}>
+                          <div
+                            style={{
+                              marginTop: '12px',
+                              display: 'grid',
+                              gap: '10px',
+                            }}
+                          >
                             {permissionsLoading ? (
                               <div
                                 style={{
@@ -728,7 +797,9 @@ function CourseDashboard({
                       lineHeight: 1.7,
                     }}
                   >
-                    {loading ? ts('正在加载课程...') : ts('还没有可显示的课程。')}
+                    {loading
+                      ? ts('正在加载课程...')
+                      : ts('还没有可显示的课程。')}
                   </div>
                 )}
               </div>

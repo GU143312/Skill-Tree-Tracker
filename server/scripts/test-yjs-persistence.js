@@ -5,8 +5,8 @@ const { HocuspocusProvider } = require('@hocuspocus/provider');
 
 const mode = (process.argv[2] || 'write').trim().toLowerCase();
 const treeId = (process.argv[3] || process.env.TREE_ID || 'persistence-smoke').trim();
-const wsUrl = (process.env.WS_URL || 'ws://localhost:3002').trim();
-const documentName = treeId.startsWith('tree:') ? treeId : `tree:${treeId}`;
+const wsUrl = (process.env.WS_URL || 'ws://127.0.0.1:3001/collab').trim();
+const documentName = `test:${treeId}`;
 const stateFile =
   process.env.YJS_STATE_FILE || path.join(__dirname, '.yjs-persistence-state.json');
 
