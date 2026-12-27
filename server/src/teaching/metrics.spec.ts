@@ -66,6 +66,34 @@ describe('Class report', () => {
       questionCount: 1,
     });
   });
+  it('counts corrections only from later graded passes, even with carry and identical names', () => {
+    const roster = members.map((m) => ({ ...m, displayName: 'Sam' }));
+    const group = (id: string) =>
+      computeMetrics(
+        lessons,
+        questions,
+        roster,
+        events,
+        [{ ...done, userId: 'b', reason: 'carry' }],
+        'team',
+        undefined,
+        id,
+      );
+    const r = group('math');
+    expect(r.students.map((p) => p.displayName)).toEqual(['Sam', 'Sam']);
+    expect(new Set(r.students.map((p) => p.code)).size).toBe(2);
+    const code = (id: string) =>
+      group(id).students.find((p) => p.id === 'b')!.code;
+    expect(code('math')).toEqual(code('math'));
+    expect(code('math')).not.toEqual(code('science'));
+    expect(r.questions[0]).toMatchObject({
+      incorrect: 2,
+      correctedIds: ['a'],
+      awaitingIds: ['b'],
+      unresolved: 0,
+    });
+    expect(r.nodes[0].carried).toBe(1);
+  });
   it('supports an empty course and people without assignments without marking anyone complete', () => {
     expect(computeMetrics([], [], members, [], []).summary).toMatchObject({
       learners: 3,

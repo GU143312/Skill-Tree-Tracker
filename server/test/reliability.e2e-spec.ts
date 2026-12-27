@@ -144,6 +144,7 @@ describe('v1.3 classroom reliability', () => {
     expect(after.questions.some((q) => q.id === quiz.id)).toBe(false);
   });
   it('F04 warns without identifying readers and preserves retired notes for their author', async () => {
+    await f.add('Another public lesson');
     const a = await f.add('With a note');
     await f.api(f.alice, 'patch', '/learning/nodes/' + a.id, {
       revision: 0,
@@ -183,6 +184,7 @@ describe('v1.3 classroom reliability', () => {
     );
   });
   it('F05 requires fresh impact before retiring work, but simple browsing remains non-blocking', async () => {
+    await f.add('Public replacement');
     const a = await f.add('Stale impact'),
       q = await f.manual(a);
     const first = await impact(a);

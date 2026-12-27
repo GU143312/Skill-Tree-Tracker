@@ -195,11 +195,15 @@ export class AssessmentController {
     @Param('nodeId') nodeId: string,
     @Body() body: unknown,
   ) {
-    const { questionId, selectedOptionIndex } = parse(answerBodySchema, body);
+    const { questionId, selectedOptionIndex, requestId } = parse(
+      answerBodySchema,
+      body,
+    );
     return this.assessmentService.evaluateAnswer(req.user!, {
       nodeId,
       questionId,
       selectedOptionIndex,
+      requestId,
     });
   }
 

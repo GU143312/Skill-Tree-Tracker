@@ -79,7 +79,11 @@ module.exports = async function learning({
   await t.getByLabel('加入班级').selectOption({ label: '周三班' });
   await t.getByLabel('学生注册邮箱').fill(student.user.email);
   await button(t, '加入名单').click();
-  await t.getByText(student.user.email, { exact: true }).waitFor();
+  const newMember = t
+    .locator('.roster-row.person')
+    .filter({ hasText: student.user.email });
+  await newMember.waitFor();
+  assert.match(await newMember.innerText(), /ST-[0-9A-F]{12}/);
   await fit(t);
   await capture(t, 'class-roster');
   const s = await enter(student, { viewport: { width: 390, height: 844 } });

@@ -1,3 +1,5 @@
+import { learnerCode } from '../courses/learner-code';
+
 export type LessonEdition = {
   id: string;
   title: string;
@@ -15,6 +17,7 @@ export type Member = {
   canEditOfficialTree: boolean;
 };
 export type GradeItem = {
+  itemKey?: string;
   id: string;
   nodeId: string;
   version: number;
@@ -54,6 +57,7 @@ export function computeMetrics(
   finished: Finished[],
   groupId?: string,
   week?: number | null,
+  courseId = '',
 ) {
   const lessons =
     week === undefined
@@ -78,7 +82,8 @@ export function computeMetrics(
   function learner(id: string, displayName: string) {
     return {
       id,
-      displayName,
+      displayName: enrollment.get(id)?.displayName ?? displayName,
+      code: learnerCode(courseId, id),
       groupId: enrollment.get(id)?.groupId ?? null,
       enrolled: enrollment.has(id),
       lastAt: null as Date | null,
@@ -125,6 +130,8 @@ export function computeMetrics(
             ...q,
             ...metrics(),
             unresolved: 0,
+            correctedIds: [] as string[],
+            awaitingIds: [] as string[],
             firstChoices: q.options.map(() => 0),
             wrongChoices: q.options.map(() => 0),
           },
@@ -185,6 +192,9 @@ export function computeMetrics(
     if (!ids.has(entry.nodeId)) person.attemptedIds.push(entry.nodeId);
     ids.add(entry.nodeId);
     attempted.set(entry.userId, ids);
+    // Formal corrections follow first misses even when lesson mastery was carried.
+    if (!entry.firstCorrect)
+      (entry.passed ? q.correctedIds : q.awaitingIds).push(entry.userId);
     if (!entry.passed && !row.mastered.has(entry.userId)) {
       person.unresolvedIds.push(entry.questionId);
       row.unresolved.add(entry.userId);
@@ -205,8 +215,10 @@ export function computeMetrics(
       if (entry.passed) record.passed++;
     }
   }
-  const students = [...people.values()].sort((a, b) =>
-    a.displayName.localeCompare(b.displayName),
+  const students = [...people.values()].sort(
+    (a, b) =>
+      a.displayName.localeCompare(b.displayName) ||
+      a.code.localeCompare(b.code),
   );
   return {
     summary: {
@@ -242,6 +254,8 @@ export function computeMetrics(
         const count = Math.max(0, ...wrongChoices);
         return {
           ...item,
+          correctedIds: item.correctedIds.sort(),
+          awaitingIds: item.awaitingIds.sort(),
           options,
           commonMistakes: count
             ? wrongChoices.flatMap((v, i) =>

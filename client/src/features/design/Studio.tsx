@@ -4,6 +4,7 @@ import type { Http } from '../../lib/http';
 import { blankUnit, copyUnit, removeUnit, moveUnits, same } from './plan';
 import { useDesign } from './useDesign';
 import Review from './Review';
+import { exportDraft, maxDraftBytes } from './draftSize';
 import UnitEditor from './UnitEditor';
 import Schedule from './Schedule';
 import Preview from './Preview';
@@ -17,7 +18,7 @@ type Props = {
   title: string;
   userId: string;
   focusKey?: string;
-  focusPrompt?: string;
+  focusItem?: import('./types').ItemTarget;
   onExit: () => void;
   sourceKey?: string | null;
 };
@@ -28,7 +29,7 @@ export default function Studio({
   title,
   userId,
   focusKey,
-  focusPrompt,
+  focusItem,
   onExit,
   sourceKey,
 }: Props) {
@@ -40,14 +41,18 @@ export default function Studio({
   const [panel, setPanel] = useState<'plan' | 'unit'>(
     focusKey ? 'unit' : 'plan',
   );
-  const [quiz, setQuiz] = useState(!!focusPrompt);
+  const [quiz, setQuiz] = useState(!!focusItem);
   const located = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const lesson = doc?.lessons.find((l) => l.key === key) ?? doc?.lessons[0];
   useEffect(() => {
-    if (!lesson || located.current || !focusPrompt || focusKey !== lesson.key)
+    if (!lesson || located.current || !focusItem || focusKey !== lesson.key)
       return;
-    const index = lesson.questions.findIndex((q) => q.prompt === focusPrompt);
+    const index = lesson.questions.findIndex(
+      (q) =>
+        q.itemKey === focusItem.itemKey &&
+        focusItem.version === d?.quizVersions[lesson.key],
+    );
     if (index < 0) return;
     const target = document.getElementById('quiz-' + index);
     if (target) {
@@ -55,19 +60,34 @@ export default function Studio({
       target.scrollIntoView({ block: 'center' });
       located.current = true;
     }
-  }, [lesson, focusKey, focusPrompt]);
+  }, [lesson, focusKey, focusItem, d?.quizVersions]);
+  const unmatched =
+    doc?.lessons.flatMap((l) => {
+      if (
+        !d?.live.lessons.some(
+          (old) => old.key === l.key && old.questions.length,
+        )
+      )
+        return [];
+      return l.questions.flatMap((q, i) =>
+        q.itemKey ? [] : [{ key: l.key, index: i }],
+      );
+    }) ?? [];
   const errors = d?.issues.filter((i) => i.level === 'error') ?? [];
-  const saveText = busy
-    ? t('处理中…', 'Working…')
-    : conflict
-      ? t('需要核对', 'Compare changes')
-      : error
-        ? t('操作失败', 'Action failed')
-        : dirty
-          ? t('等待保存', 'Unsaved')
-          : d?.draftId
-            ? t('草稿已保存', 'Draft saved')
-            : t('当前版本', 'Current edition');
+  const tooLarge = !!model.size?.tooLarge;
+  const saveText = tooLarge
+    ? t('草稿超限，未保存', 'Too large to save')
+    : busy
+      ? t('处理中…', 'Working…')
+      : conflict
+        ? t('需要核对', 'Compare changes')
+        : error
+          ? t('操作失败', 'Action failed')
+          : dirty
+            ? t('等待保存', 'Unsaved')
+            : d?.draftId
+              ? t('草稿已保存', 'Draft saved')
+              : t('当前版本', 'Current edition');
   function open(view: View) {
     show(view);
     window.scrollTo({ top: 0 });
@@ -188,7 +208,9 @@ export default function Studio({
               )}
             </div>
             <button
-              disabled={busy || !!conflict || (!dirty && !!d.draftId)}
+              disabled={
+                busy || tooLarge || !!conflict || (!dirty && !!d.draftId)
+              }
               onClick={() => void model.save()}
               title="Ctrl + S"
             >
@@ -206,7 +228,7 @@ export default function Studio({
             )}
             {view !== 'review' && (
               <button
-                disabled={busy || !!conflict}
+                disabled={busy || tooLarge || !!conflict}
                 className="primary"
                 onClick={() => void model.refreshReview(() => open('review'))}
               >
@@ -216,6 +238,59 @@ export default function Studio({
           </div>
         )}
       </header>
+      {doc && model.size && (model.size.nearLimit || !model.persistent) && (
+        <section
+          className="panel stack draft-size"
+          role={tooLarge ? 'alert' : 'status'}
+        >
+          <strong>
+            {t('草稿大小', 'Draft size')} · {model.size.bytes.toLocaleString()}{' '}
+            / {maxDraftBytes.toLocaleString()} {t('字节', 'bytes')} (3 MiB)
+          </strong>
+          {model.size.nearLimit && (
+            <p>
+              {tooLarge
+                ? t(
+                    '已暂停保存，编辑仍在本页。先导出备份，再缩短示例、撤销复制或拆分课程。',
+                    'Saving paused. Your edits are still here. Export a backup, then shorten examples, undo a copy or split the course.',
+                  )
+                : t(
+                    '已接近保存上限，复制课节前请先备份。',
+                    'Close to the save limit. Back up before copying a lesson.',
+                  )}
+            </p>
+          )}
+          <div className="actions">
+            <button onClick={() => exportDraft(doc)}>
+              {t('导出草稿备份', 'Export draft backup')} · JSON
+            </button>
+            <small>
+              {t(
+                '含教师备忘和答案。请私下保管，可打开文件复制内容。',
+                'Includes instructor notes and answers. Keep this file private. Open it to copy your work.',
+              )}
+            </small>
+          </div>
+        </section>
+      )}
+      {unmatched.length > 0 && (
+        <div className="warning actions" role="status">
+          <span>
+            {t(
+              '有 ' +
+                unmatched.length +
+                ' 道旧草稿题目无法唯一对应原题。已保留草稿内容，请在发布前核对。',
+              unmatched.length +
+                ' older draft question(s) could not be matched. Your work is intact. Check before publishing.',
+            )}
+          </span>
+          <button
+            onClick={() => focusUnit(unmatched[0].key, unmatched[0].index)}
+          >
+            {t('核对题目', 'Check question')}
+          </button>
+        </div>
+      )}
       {model.recovered && (
         <div className="warning">
           {t(
@@ -232,6 +307,21 @@ export default function Studio({
           )}
         </div>
       )}
+      {focusItem &&
+        focusKey &&
+        d &&
+        doc &&
+        (d.quizVersions[focusKey] !== focusItem.version ||
+          !doc.lessons
+            .find((l) => l.key === focusKey)
+            ?.questions.some((q) => q.itemKey === focusItem.itemKey)) && (
+          <div className="alert" role="alert">
+            {t(
+              '原题或版本已变化，未自动定位。请核对草稿和当前版。',
+              'The item or edition changed. Check the draft against the current edition before editing.',
+            )}
+          </div>
+        )}
       {error && (
         <div role="alert" className="alert actions spread">
           {error}
@@ -305,7 +395,7 @@ export default function Studio({
             )}
             <button
               className="primary"
-              disabled={busy}
+              disabled={busy || tooLarge}
               onClick={() => void model.save(() => open('editor'), conflict)}
             >
               {t('核对后以本地内容保存', 'Save my reviewed copy')}
@@ -419,6 +509,10 @@ export default function Studio({
                   <UnitEditor
                     key={lesson.key}
                     unit={lesson}
+                    supportsProject={
+                      (d.sourceKey ?? sourceKey) === 'python-orders' &&
+                      lesson.key === 'orders.deliver'
+                    }
                     doc={doc}
                     live={d.live.lessons.find((l) => l.key === lesson.key)}
                     quiz={quiz}
@@ -474,7 +568,7 @@ export default function Studio({
             </button>
             <button
               className="primary"
-              disabled={!!conflict || busy}
+              disabled={!!conflict || busy || tooLarge}
               onClick={() => {
                 dialog.current?.close();
                 void model.save(onExit);

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useText } from '../../lib/i18n';
 import { failure, type Http } from '../../lib/http';
-import { useUnsaved } from '../graph/changes';
+import { usePrivateDrafts, taskIdentity } from './draftContext';
 import type { Material } from '../design/types';
 import './lesson.css';
 
 type Props = {
   material: Material;
+  title?: string;
   http?: Http;
   nodeId?: string;
   editRevision?: number;
@@ -22,6 +23,7 @@ type Check = {
 
 function SelfAssessment({
   material: m,
+  title,
   http,
   nodeId,
   editRevision,
@@ -31,13 +33,20 @@ function SelfAssessment({
   const local = useText(),
     t = translate ?? local;
   const url = '/learning/nodes/' + nodeId + '/check';
-  const [check, setCheck] = useState<Check>();
+  const drafts = usePrivateDrafts();
+  const taskKey = taskIdentity(m);
+  const original = drafts?.items.find(
+    (d) => d.kind === 'check' && d.nodeId === nodeId && d.taskKey === taskKey,
+  );
+  const draft =
+    interactive && original?.kind === 'check' ? original : undefined;
+  const [server, setCheck] = useState<Check>();
+  const check: Check | undefined = draft ?? server;
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const dirty = !!draft;
   const [busy, setBusy] = useState(false);
   const [refresh, retry] = useState(0);
-  useUnsaved('selfCheck', dirty);
   useEffect(() => {
     if (!interactive || !http) return;
     const abort = new AbortController();
@@ -46,7 +55,6 @@ function SelfAssessment({
         if (abort.signal.aborted) return;
         setCheck(state);
         setError('');
-        setDirty(false);
         setSaved(false);
       })
       .catch((e) => {
@@ -56,13 +64,24 @@ function SelfAssessment({
   }, [url, http, interactive, refresh]);
   const total = check?.scores.reduce((a, b) => a + b, 0) ?? 0;
   function change(input: Partial<Check>) {
-    if (!check) return;
-    setCheck({ ...check, ...input });
-    setDirty(true);
+    if (!check || !nodeId || !drafts) return;
+    const { checked, scores, revision } = { ...check, ...input };
+    drafts.put({
+      kind: 'check',
+      nodeId,
+      title: title ?? m.key,
+      taskKey,
+      task: m.task,
+      checks: m.checks,
+      rubric: m.rubric,
+      checked,
+      scores,
+      revision,
+    });
     setSaved(false);
   }
   async function save() {
-    if (!http || !check || busy) return;
+    if (!http || !check || busy || !draft) return;
     setError('');
     setBusy(true);
     try {
@@ -76,7 +95,7 @@ function SelfAssessment({
         }),
       );
       setSaved(true);
-      setDirty(false);
+      drafts?.drop(draft);
     } catch (e) {
       setError(failure(e));
     } finally {
@@ -187,8 +206,11 @@ function SelfAssessment({
                     'Discard these changes and reload your self-check?',
                   ),
                 )
-              )
+              ) {
+                if (draft) drafts?.drop(draft);
+                setCheck(undefined);
                 retry((v) => v + 1);
+              }
             }}
           >
             {t('重新读取', 'Reload')}

@@ -6,14 +6,14 @@
   "input": "把第 02、04、06 节以及第 07–11 节的核心步骤按顺序放入 analysis.py。第 07 和 08 节读取参考文件的行都改为读取 my-valid.csv。安装好的本地 Python 环境应包含 pandas 与 matplotlib。",
   "example": "from pathlib import Path\nassert valid['order_id'].is_unique and len(valid) == 13\nassert int(valid['amount_cents'].sum()) == 115000\nassert sales.to_dict() == {'East': 49000, 'South': 30000,\n                           'West': 29000, 'Unknown': 7000}\nassert weekly.tolist() == [66000, 49000]\nassert sales.sum() == weekly.sum() == valid['amount_cents'].sum()\nassert Path('regions.png').stat().st_size > 0\nprint('Checks passed. Review the chart and narrative.')",
   "output": "运行 python analysis.py 后，得到 my-valid.csv、regions.png 和核对成功消息。逐条复核简报中的数字，最后由同伴按说明重跑。",
-  "task": "下载 report.md 并填写。交付 orders.csv、analysis.py、my-valid.csv、regions.png 与一页简报，附环境版本和清洗记录。若金额对不上，先回第 09 节追查，再自评。自评目标 80 分，作品交由教师在本地课堂复核。",
+  "task": "下载 report.md 并填写。把 orders.csv、analysis.py、my-valid.csv、regions.png 与一页简报留在本地，附环境版本和清洗记录。若金额对不上，先回第 09 节追查，再自评。自评目标 80 分。若教师已开放结课简报，请填写统计口径、有效行数、各地区金额、异常处理与结论，预览后正式提交。按反馈修订时保留原始依据。图表、代码与重跑过程在课堂核验。",
   "checks": [
     "脚本从原始文件重跑，没有引用参考明细或本机绝对路径。",
     "检查了总额、分组、基线与单位。",
     "写出局限及下一步要补充的证据。",
     "同伴能按说明独立复现。"
   ],
-  "misconception": "测验通过和自查达到 80 分都不等同于教师验收作品。平台不接收文件、不替教师给作品打分。",
+  "misconception": "测验通过和自查达到 80 分都不等同于教师验收作品。保存私人草稿后，教师仍然看不到正文。请核对正式提交回执。系统只汇总金额，不接收附件或自动评分。",
   "assets": [
     "orders.csv",
     "report.md",

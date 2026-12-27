@@ -1,3 +1,4 @@
+import Corrections from './Corrections';
 import { useState } from 'react';
 import { useText } from '../../lib/i18n';
 import type { Report, QuestionRow } from './types';
@@ -8,7 +9,7 @@ type Props = {
   report: Report;
   courseId: string;
   visit: (id: string) => void;
-  revise: (key: string, prompt?: string) => void;
+  revise: (key: string, item?: import('../design/types').ItemTarget) => void;
   busy: boolean;
 };
 export default function QuestionChart({
@@ -21,13 +22,25 @@ export default function QuestionChart({
   const t = useText(),
     items = report.questions;
   const errors = items.filter((q) => q.incorrect > 0);
-  const [selected, select] = useState<string>();
-  const active = items.find((q) => q.id === selected);
+  const [selected, select] =
+    useState<Pick<QuestionRow, 'id' | 'version' | 'nodeId' | 'itemKey'>>();
+  const active = items.find((q) => q.id === selected?.id);
+  const next =
+    selected && !active
+      ? items.find(
+          (q) => q.nodeId === selected.nodeId && q.itemKey === selected.itemKey,
+        )
+      : undefined;
   const nodes = new Map(report.nodes.map((n) => [n.id, n])),
     lesson = active && nodes.get(active.nodeId);
   const max = Math.max(1, ...items.map((q) => q.incorrect));
   function show(q: QuestionRow) {
-    select(q.id);
+    select({
+      id: q.id,
+      version: q.version,
+      nodeId: q.nodeId,
+      itemKey: q.itemKey,
+    });
     requestAnimationFrame(() => {
       const el = document.getElementById('distractors');
       el?.focus({ preventScroll: true });
@@ -96,8 +109,8 @@ export default function QuestionChart({
                   <i style={{ width: (100 * q.incorrect) / max + '%' }} />
                 </span>
                 <small>
-                  {t('当前待订正', 'Unresolved now')} · {q.unresolved}{' '}
-                  {t('人', 'learners')}
+                  {t('已订正', 'Corrected')} {q.correctedIds.length} ·{' '}
+                  {t('仍待订正', 'Awaiting')} {q.awaitingIds.length}
                 </small>
               </div>
             </button>
@@ -109,6 +122,23 @@ export default function QuestionChart({
             ? t('当前没有首次错答。', 'No first-try mistakes.')
             : t('还没有正式首答记录。', 'No graded first tries yet.')}
         </p>
+      )}
+      {selected && !active && (
+        <div role="status" className="warning">
+          {t(
+            '原题或评分版已变化。请切到历史版本查看原始作答。',
+            'This item or scoring edition changed. Select a historical edition to see the original answers.',
+          )}{' '}
+          v{selected.version}
+          {next && (
+            <button onClick={() => show(next)}>
+              {t('查看当前题组', 'View current set')} · v{next.version}
+            </button>
+          )}
+          <button onClick={() => select(undefined)}>
+            {t('关闭', 'Close')}
+          </button>
+        </div>
       )}
       {active && lesson && (
         <section className="stack chart-detail" tabIndex={-1} id="distractors">
@@ -138,6 +168,7 @@ export default function QuestionChart({
               </span>
             )}
           </p>
+          <Corrections key={active.id} question={active} report={report} />
           {active.options.map((option, i) => {
             const n = active.firstChoices[i] ?? 0,
               correct = i === active.correctOptionIndex;
@@ -193,7 +224,12 @@ export default function QuestionChart({
                 <button
                   disabled={busy}
                   className="primary"
-                  onClick={() => revise(lesson.key, active.prompt)}
+                  onClick={() =>
+                    revise(lesson.key, {
+                      itemKey: active.itemKey,
+                      version: active.version,
+                    })
+                  }
                 >
                   {t('起草题目修订', 'Revise in draft')}
                 </button>
@@ -232,7 +268,11 @@ export default function QuestionChart({
                   'C',
                   'D',
                   t('首次答错', 'Incorrect'),
-                  t('待订正', 'Unresolved'),
+                  t('已订正', 'Corrected'),
+                  t('仍待订正', 'Awaiting'),
+                  t('订正率', 'Correction rate'),
+                  t('题组', 'Quiz edition'),
+                  t('待重练', 'Unresolved'),
                 ].map((label) => (
                   <th scope="col" key={label}>
                     {label}
@@ -253,6 +293,10 @@ export default function QuestionChart({
                     <td key={i}>{n}</td>
                   ))}
                   <td>{q.incorrect}</td>
+                  <td>{q.correctedIds.length}</td>
+                  <td>{q.awaitingIds.length}</td>
+                  <td>{percent(q.correctedIds.length, q.incorrect)}</td>
+                  <td>v{q.version}</td>
                   <td>{q.unresolved}</td>
                 </tr>
               ))}

@@ -20,7 +20,18 @@ import {
   useConfirmChanges,
   type Changes,
 } from '../features/graph/changes';
+import {
+  PrivateDrafts,
+  DraftRecovery,
+} from '../features/learning/privateDrafts';
+import {
+  usePrivateDrafts,
+  taskIdentity,
+} from '../features/learning/draftContext';
 import StudyTools from '../features/learning/StudyTools';
+import LearnerProject, {
+  HistoryButton,
+} from '../features/projects/LearnerProject';
 import LessonMaterial from '../features/learning/LessonMaterial';
 import AssessmentPanel from './AssessmentPanel';
 import '../features/graph/workspace.css';
@@ -38,7 +49,9 @@ export default function TreeWorkspace(props: WorkspaceProps) {
   const [changes] = useState<Changes>(() => new Set());
   return (
     <WorkspaceChanges.Provider value={changes}>
-      <Workspace {...props} />
+      <PrivateDrafts key={props.user.userId + ':' + props.treeId}>
+        <Workspace {...props} />
+      </PrivateDrafts>
     </WorkspaceChanges.Provider>
   );
 }
@@ -60,6 +73,7 @@ function Workspace(props: WorkspaceProps) {
   const [panel, setPanel] = useState<Panel>(
     props.showVersions ? 'versions' : initialNodeId ? 'lesson' : 'overview',
   );
+  const [project, showProject] = useState(false);
   const [selection, setSelection] = useState(initialNodeId);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
@@ -67,6 +81,7 @@ function Workspace(props: WorkspaceProps) {
   const [size, setSize] = useState(412);
   const [expanded, setExpanded] = useState(false);
   const confirmLeave = useConfirmChanges();
+  const privateDrafts = usePrivateDrafts();
   const [canvas, setCanvas] = useState(0);
   const [list, setList] = useState(false);
   const [search, setSearch] = useState('');
@@ -102,6 +117,14 @@ function Workspace(props: WorkspaceProps) {
   const movable = graph.accessMode === 'editable';
   const editable = movable && !graph.studio;
   const owner = graph.ownerUserId === user.userId;
+  const projectArea =
+    !teacher &&
+    graph.treeType === 'official' &&
+    course.sourceKey === 'python-orders' &&
+    course.isEnrolled;
+  const projectOpen = graph.nodes.some(
+    (n) => n.metadata.lesson?.project === 'sales-brief',
+  );
   const lesson =
     panel === 'lesson'
       ? graph.nodes.find((n) => n.id === selection)
@@ -126,8 +149,10 @@ function Workspace(props: WorkspaceProps) {
     disabled: t('定时刷新', 'Polling'),
   };
   function open(next: Panel, id?: string, saved = false) {
-    if (!saved && (panel !== next || selection !== id) && !confirmLeave())
-      return;
+    if (!saved && (panel !== next || selection !== id)) {
+      if (!confirmLeave()) return;
+      if (privateDrafts?.items.length) privateDrafts.clear();
+    }
     setPanel(next);
     setSelection(id);
     setError('');
@@ -178,6 +203,15 @@ function Workspace(props: WorkspaceProps) {
     run(async () => {
       if (!confirmLeave()) return;
       const data = await http<Impact>(path + '/impact?nodeId=' + node.id);
+      if (data.lastPublishedLesson) {
+        setError(
+          t(
+            '公开课需要保留至少一节课。请先添加替代课节，或撤回发布。',
+            'Keep at least one lesson. Add a replacement or unpublish this course first.',
+          ),
+        );
+        return;
+      }
       if (
         !window.confirm(
           t('删除节点', 'Remove') +
@@ -278,7 +312,27 @@ function Workspace(props: WorkspaceProps) {
         </button>
         <button onClick={() => void refresh()}>{t('刷新', 'Refresh')}</button>
       </header>
+      {project && projectArea && (
+        <LearnerProject
+          key={course.id + ':' + user.userId}
+          http={http}
+          courseId={course.id}
+          close={() => showProject(false)}
+        />
+      )}
       <div className="work-tools actions">
+        {projectArea &&
+          (projectOpen ? (
+            <button onClick={() => showProject(true)}>
+              {t('我的作品', 'My project')}
+            </button>
+          ) : (
+            <HistoryButton
+              courseId={course.id}
+              http={http}
+              open={() => showProject(true)}
+            />
+          ))}
         <button
           aria-pressed={list}
           onClick={() => {
@@ -429,6 +483,7 @@ function Workspace(props: WorkspaceProps) {
           }}
         />
         <aside className="sidebar stack" ref={sidebar} style={{ width: size }}>
+          {!teacher && <DraftRecovery lesson={lesson} />}
           {panel !== 'overview' && (
             <button className="link" onClick={() => select()}>
               ← {t('课程概览', 'Overview')}
@@ -534,6 +589,7 @@ function Workspace(props: WorkspaceProps) {
                     <p className="lesson-copy">{lesson.metadata.description}</p>
                   )}
                   <StudyTools
+                    title={lesson.title}
                     http={http}
                     nodeId={lesson.id}
                     treeId={graph.id}
@@ -561,9 +617,41 @@ function Workspace(props: WorkspaceProps) {
                   )}
                 </>
               )}
+              {!teacher &&
+                graph.treeType === 'official' &&
+                lesson.metadata.lesson?.project && (
+                  <section className="project-invite stack compact">
+                    <h3>{t('结课简报', 'Final brief')}</h3>
+                    <small>
+                      {!projectArea
+                        ? t(
+                            '请联系教师加入课程名单。',
+                            'Ask the teacher to add you to the roster.',
+                          )
+                        : lesson.status === 'locked'
+                          ? t(
+                              '完成先修并解锁后即可提交。',
+                              'Complete prerequisites and unlock the lesson to submit.',
+                            )
+                          : t(
+                              '提交文字和地区金额，图表和脚本请在课堂展示。',
+                              'Submit your narrative and totals. Bring charts and scripts to class.',
+                            )}
+                    </small>
+                    {projectArea && (
+                      <button
+                        className="primary"
+                        onClick={() => showProject(true)}
+                      >
+                        {t('填写与查看反馈', 'Write brief and view feedback')}
+                      </button>
+                    )}
+                  </section>
+                )}
               {lesson.metadata.lesson && (
                 <LessonMaterial
-                  key={lesson.id + ':' + lesson.editRevision}
+                  key={lesson.id + ':' + taskIdentity(lesson.metadata.lesson)}
+                  title={lesson.title}
                   material={lesson.metadata.lesson}
                   http={http}
                   nodeId={lesson.id}
@@ -612,6 +700,7 @@ function Workspace(props: WorkspaceProps) {
                 />
               )}
               <AssessmentPanel
+                learnerSync={teacher ? undefined : lesson}
                 studio={graph.studio}
                 focusQuestion={
                   lesson.id === initialNodeId

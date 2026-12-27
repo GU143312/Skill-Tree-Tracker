@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { failure, type Http } from '../../lib/http';
 import { useText } from '../../lib/i18n';
 import Icon from '../../components/Icon';
-import { useUnsaved } from '../graph/changes';
+import { usePrivateDrafts } from './draftContext';
 import type { Note } from './types';
 
 type Props = {
+  title: string;
   http: Http;
   nodeId: string;
   treeId: string;
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export default function StudyTools({
+  title,
   http,
   nodeId,
   treeId,
@@ -23,7 +25,26 @@ export default function StudyTools({
   const t = useText();
   const path = '/learning/nodes/' + nodeId;
   const [saved, setSaved] = useState<Note>();
-  const [draft, setDraft] = useState<string | null>(null);
+  const drafts = usePrivateDrafts();
+  const entry = drafts?.items.find(
+    (d) => d.nodeId === nodeId && d.kind === 'note',
+  );
+  const local = entry?.kind === 'note' ? entry : undefined;
+  const draft = local?.value ?? null;
+  function setDraft(value: string | null) {
+    if (value === null || value === saved?.note) {
+      if (local) drafts?.drop(local);
+      return;
+    }
+    if (saved)
+      drafts?.put({
+        kind: 'note',
+        title,
+        nodeId,
+        value,
+        revision: local?.revision ?? saved.revision,
+      });
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -44,7 +65,7 @@ export default function StudyTools({
       });
     return () => controller.abort();
   }, [http, path, reload]);
-  useUnsaved('note', dirty);
+
   async function run(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -64,7 +85,7 @@ export default function StudyTools({
       const note = await http<Note>(path, 'PATCH', {
         note: draft ?? saved.note,
         bookmarked,
-        revision: saved.revision,
+        revision: local?.revision ?? saved.revision,
       });
       setSaved(note);
       setDraft(null);
@@ -104,9 +125,11 @@ export default function StudyTools({
         >
           {expanded
             ? t('收起笔记', 'Hide note')
-            : saved?.note
-              ? t('查看笔记', 'View note')
-              : t('写笔记', 'Add note')}
+            : dirty
+              ? t('继续笔记', 'Resume note')
+              : saved?.note
+                ? t('查看笔记', 'View note')
+                : t('写笔记', 'Add note')}
           {dirty ? ' *' : ''}
         </button>
       </div>

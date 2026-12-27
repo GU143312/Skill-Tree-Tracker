@@ -18,7 +18,21 @@ async function benchmark({ db, api, queries }) {
     {},
   );
   const path = '/courses/' + courseId;
-  const design = await api(path + '/design', token);
+  const draft = await api(path + '/design', token);
+  draft.document.lessons.at(-1).project = 'sales-brief';
+  const patch = (d) =>
+    api(
+      path + '/design',
+      token,
+      {
+        draftId: d.draftId,
+        expectedRevision: d.revision,
+        baseRevision: d.liveRevision,
+        document: d.document,
+      },
+      'PATCH',
+    );
+  const design = await patch(draft);
   const { snapshot } = await api(path + '/design/publish', token, {
     draftId: design.draftId,
     expectedRevision: design.revision,
@@ -31,7 +45,9 @@ async function benchmark({ db, api, queries }) {
       name: 'Group ' + i,
     })),
   });
-  const { officialTreeId } = await api(path, token);
+  const { officialTreeId, ownerUserId } = await api(path, token);
+  const { task } = await api(path + '/project/queue', token);
+  assert(task.enabled);
   const nodes = await db.node.findMany({
     where: { treeId: officialTreeId },
     include: { assessmentQuestions: true },
@@ -96,6 +112,52 @@ async function benchmark({ db, api, queries }) {
     });
     await db.assessmentAttempt.createMany({ data: attempts });
     await db.learningCompletion.createMany({ data: done });
+    const target = {
+      nodeId: task.nodeId,
+      taskKey: task.taskKey,
+      spec: task.spec,
+    };
+    const body = {
+      basis: 'Orders',
+      validRows: '13',
+      regions: [
+        { name: 'East', amount: '490' },
+        { name: 'South', amount: '300' },
+        { name: 'West', amount: '290' },
+      ],
+      explanation: 'Missing region',
+      conclusion: 'Named regions',
+    };
+    const submissions = users.flatMap((u) =>
+      [1, 2].map((version) => ({
+        id: randomUUID(),
+        ...target,
+        studentId: u.id,
+        version,
+        draftRevision: version,
+        requestId: randomUUID(),
+        content:
+          version === 1
+            ? body
+            : {
+                ...body,
+                regions: [...body.regions, { name: 'Unknown', amount: '70' }],
+              },
+      })),
+    );
+    await db.projectSubmission.createMany({ data: submissions });
+    await db.projectReview.createMany({
+      data: submissions
+        .filter((v) => v.version === 1)
+        .map((v) => ({
+          reviewerId: ownerUserId,
+          submissionId: v.id,
+          outcome: 'revise',
+          scores: [26, 17, 18, 18],
+          feedback: 'Explain missing regions',
+          requestId: randomUUID(),
+        })),
+    });
   }
 
   const results = [];
@@ -107,16 +169,32 @@ async function benchmark({ db, api, queries }) {
     for (let i = 0; i < warmups + samples; i++) {
       const before = queries(),
         start = performance.now();
-      const result = await api(path + '/analytics' + filters, token);
+      const projects = scope === 'projects';
+      const result = await api(
+        path + (projects ? '/project/queue' : '/analytics') + filters,
+        token,
+      );
       const elapsed = performance.now() - start;
       const q = queries() - before;
-      assert.equal(result.summary.learners, size);
-      assert.equal(result.summary.firstTotal, size * lessonCount * 2);
-      assert.equal(result.nodes.length, lessonCount);
-      assert.equal(result.questions.length, lessonCount * 2);
-      if (lessonCount === 12) {
-        assert.equal(result.summary.completed, size / 2);
-        assert.equal(result.summary.unresolved, size / 2);
+      if (projects) {
+        assert.equal(result.items.length, size);
+        assert(
+          result.items.every(
+            (row) => row.version === 2 && row.status === 'pending',
+          ),
+        );
+      } else {
+        assert.equal(result.summary.learners, size);
+        assert.equal(
+          result.summary.firstTotal,
+          size * (lessonCount * 2 - (scope === '3 editions' ? 2 : 0)),
+        );
+        assert.equal(result.nodes.length, lessonCount);
+        assert.equal(result.questions.length, lessonCount * 2);
+        if (lessonCount === 12) {
+          assert.equal(result.summary.completed, size / 2);
+          assert.equal(result.summary.unresolved, size / 2);
+        }
       }
       if (i >= warmups) {
         times.push(elapsed);
@@ -138,24 +216,54 @@ async function benchmark({ db, api, queries }) {
   }
   await fill(0, 10);
   await measure(10, 'all', '', 12);
+  await measure(10, 'projects', '', 1);
   await fill(10, 100);
   await measure(100, 'all', '', 12);
   await measure(100, 'week 1', '?week=1', 3);
   await measure(100, 'snapshot', '?snapshotId=' + snapshot.id, 12);
+  await measure(100, 'projects', '', 1);
+  for (const text of ['revised', 'final']) {
+    const state = await api(path + '/design', token);
+    const unit = state.document.lessons[0];
+    unit.questions[0].prompt += ' ' + text;
+    unit.mastery = 'keep';
+    const saved = await patch(state);
+    await api(path + '/design/publish', token, {
+      draftId: saved.draftId,
+      expectedRevision: saved.revision,
+      baseRevision: saved.liveRevision,
+      impactToken: saved.impact.impactToken,
+      acceptWarnings: true,
+    });
+  }
+  await measure(100, '3 editions', '', 12);
+  await measure(100, 'first of 3', '?snapshotId=' + snapshot.id, 12);
   console.table(results);
   assert(
     results.every((r) => r.sqlMin > 0),
     'Missing SQL query events',
   );
+  const sql = (size, scope) =>
+    results.find((r) => r.size === size && r.scope === scope).sqlMax;
   assert.equal(
-    results[0].sqlMax,
-    results[1].sqlMax,
-    'Report query count changed with cohort size',
+    sql(10, 'all'),
+    sql(100, 'all'),
+    'Report queries grew with the cohort',
   );
   assert.equal(
-    results[2].sqlMax,
-    results[1].sqlMax,
-    'Report query count changed with lesson count',
+    sql(100, 'week 1'),
+    sql(100, 'all'),
+    'Query count changed with lesson count',
+  );
+  assert.equal(
+    sql(10, 'projects'),
+    sql(100, 'projects'),
+    'Queue queries grew with the cohort',
+  );
+  assert.equal(
+    sql(100, '3 editions'),
+    sql(100, 'all'),
+    'Queries grew with the number of editions',
   );
   assert(
     results.every((r) => r.p95Ms < 1000),

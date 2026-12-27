@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useI18n } from '../../lib/i18n';
+import PreviewBrief from '../projects/PreviewBrief';
 import LessonMaterial from '../learning/LessonMaterial';
 import { duplicateChoices } from '../assessment/validation';
 import type { CourseDocument, Quiz, Unit } from './types';
@@ -194,6 +195,7 @@ export default function Preview({
           </div>
         )}
         <LessonMaterial material={u} translate={t} />
+        {u.project && <PreviewBrief key={u.key} t={t} />}
         {!locked &&
           u.questions.map((q, i) => (
             <PreviewQuestion

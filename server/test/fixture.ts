@@ -92,6 +92,14 @@ export async function fixture() {
       'get',
       base + '/impact' + (node ? '?nodeId=' + node.id : ''),
     );
+  const restorePreview = async (version: Entity) =>
+    (
+      await api<{ impact: { revision: number; impactToken: string } }>(
+        teacher,
+        'get',
+        base + '/versions/' + version.id + '/preview',
+      )
+    ).impact;
   const retire = async (node: Entity) => {
     const impact = await preview(node);
     return api(
@@ -163,6 +171,7 @@ export async function fixture() {
     base,
     preview,
     retire,
+    restorePreview,
     add,
     edge,
     graph,

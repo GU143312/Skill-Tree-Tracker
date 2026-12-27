@@ -1,4 +1,9 @@
 import {
+  presentation,
+  presentQuestions,
+  withFeedback,
+} from '../design/presentation';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -18,6 +23,7 @@ import {
   eligibleGraph,
   graphAccess,
   lockedNode,
+  lockGraph,
 } from '../tree/graph-state';
 import { DraftGenerator } from './draft-generator';
 import {
@@ -174,6 +180,40 @@ async function existingBatch(
   return rows;
 }
 
+function generationResult(
+  node: Pick<Locked, 'id' | 'quizVersion' | 'pendingVersion'>,
+  batch: Question[],
+): AssessmentGenerationResult {
+  const first = batch[0];
+  if (!first)
+    throw new ConflictException(
+      '请刷新后重新生成。 · Please refresh and generate a new batch.',
+    );
+  const pending = first.version === node.pendingVersion;
+  if (!pending && first.version !== node.quizVersion) {
+    throw new ConflictException(
+      '这组题已丢弃或被替换。请重新生成。 · This batch was discarded or replaced. Start a new request.',
+    );
+  }
+  const info = first.generationInfo;
+  const metadata =
+    info && typeof info === 'object' && !Array.isArray(info) ? info : {};
+  const questions = batch.map((q) => view(q, pending));
+  return {
+    nodeId: node.id,
+    questions,
+    generationMode: questions[0].generationMode,
+    batchState: pending ? 'pending' : 'published',
+    requestedCount:
+      typeof metadata.requestedCount === 'number'
+        ? metadata.requestedCount
+        : undefined,
+    actualCount: batch.length,
+    warning:
+      typeof metadata.warning === 'string' ? metadata.warning : undefined,
+  };
+}
+
 @Injectable()
 export class AssessmentService {
   private readonly generator: DraftGenerator;
@@ -218,10 +258,17 @@ export class AssessmentService {
       requestId,
     );
     if (batch.length) {
-      const questions = batch.map((q) =>
-        view(q, q.version === current.pendingVersion),
-      );
-      return { nodeId, questions, generationMode: questions[0].generationMode };
+      // A different window may have approved or discarded the batch while
+      // the original response was in flight. Resolve again under the tree lock.
+      return this.prisma.$transaction(async (tx) => {
+        const node = await lockedNode(tx, nodeId, user.userId);
+        assertOwner(user, node.tree);
+        requireDirectEditing(node.tree);
+        return generationResult(
+          node,
+          await existingBatch(tx, nodeId, signature, requestId),
+        );
+      });
     }
     if (current.pendingVersion !== null)
       throw new ConflictException(
@@ -239,13 +286,7 @@ export class AssessmentService {
       assertOwner(user, node.tree);
       requireDirectEditing(node.tree);
       const replay = await existingBatch(tx, nodeId, signature, requestId);
-      if (replay.length)
-        return {
-          ...result,
-          questions: replay.map((q) =>
-            view(q, q.version === node.pendingVersion),
-          ),
-        };
+      if (replay.length) return generationResult(node, replay);
       checkRevision(current.quizVersion, node.quizVersion);
       checkRevision(current.editRevision, node.editRevision);
       if (node.pendingVersion !== null)
@@ -259,6 +300,14 @@ export class AssessmentService {
           batchId: requestId,
           batchSignature: requestId ? signature : undefined,
           batchIndex,
+          generationInfo:
+            batchIndex === 0
+              ? {
+                  requestedCount: params.count ?? 3,
+                  actualCount: result.questions.length,
+                  warning: result.warning ?? null,
+                }
+              : undefined,
           prompt: q.prompt,
           options: q.options,
           correctOptionIndex: q.correctOptionIndex,
@@ -276,12 +325,10 @@ export class AssessmentService {
         },
       });
       await bumpGraph(tx, node.treeId);
-      return {
-        ...result,
-        questions: saved
-          .sort((a, b) => a.batchIndex! - b.batchIndex!)
-          .map((q) => view(q, true)),
-      };
+      return generationResult(
+        { ...node, pendingVersion: version },
+        saved.sort((a, b) => a.batchIndex! - b.batchIndex!),
+      );
     });
   }
 
@@ -316,7 +363,7 @@ export class AssessmentService {
         },
       },
     });
-    return rows.map((q) => {
+    return presentQuestions(rows, node.quizPresentation).map((q) => {
       const dto = view(q, q.version === node.pendingVersion);
       if (teacher) return dto;
       const {
@@ -414,6 +461,7 @@ export class AssessmentService {
         await tx.assessmentQuestion.createMany({
           data: old.map((q) => ({
             nodeId,
+            itemKey: q.itemKey,
             version,
             prompt: q.prompt,
             hint: q.hint,
@@ -558,7 +606,7 @@ export class AssessmentService {
       orderBy: [{ version: 'desc' }, { createdAt: 'asc' }],
       include: { _count: { select: { attempts: true } } },
     });
-    return rows.map((q) => ({
+    return presentQuestions(rows, node.quizPresentation).map((q) => ({
       ...view(q, q.version === node.pendingVersion),
       active: q.version === node.quizVersion,
       attempts: q._count.attempts,
@@ -567,17 +615,53 @@ export class AssessmentService {
 
   async evaluateAnswer(
     user: AuthUser,
-    params: { nodeId: string; questionId: string; selectedOptionIndex: number },
+    params: {
+      nodeId: string;
+      questionId: string;
+      selectedOptionIndex: number;
+      requestId?: string;
+    },
     practice = false,
   ): Promise<AssessmentAnswerResult> {
     const { nodeId, questionId, selectedOptionIndex } = params;
+    const requestId =
+      !practice && user.role === 'student' ? params.requestId : undefined;
     return this.prisma.$transaction(async (tx) => {
+      if (requestId)
+        await lockGraph(tx, 'answer:' + user.userId + ':' + requestId);
       const node = await lockedNode(tx, nodeId, user.userId);
       if (!canRead(user, node.tree)) throw new ForbiddenException();
-      const question = await tx.assessmentQuestion.findFirst({
+      if (requestId) {
+        const prior = await tx.assessmentAttempt.findUnique({
+          where: { userId_requestId: { userId: user.userId, requestId } },
+          select: {
+            nodeId: true,
+            questionId: true,
+            selectedOptionIndex: true,
+            receipt: true,
+          },
+        });
+        if (prior) {
+          if (
+            prior.nodeId !== nodeId ||
+            prior.questionId !== questionId ||
+            prior.selectedOptionIndex !== selectedOptionIndex ||
+            !prior.receipt
+          )
+            throw new ConflictException(
+              '此提交编号已用于其他答案。 · This submission ID belongs to a different answer.',
+            );
+          return prior.receipt as unknown as AssessmentAnswerResult;
+        }
+      }
+      const record = await tx.assessmentQuestion.findFirst({
         where: { id: questionId, nodeId },
       });
-      if (!question) throw new NotFoundException('Question not found.');
+      if (!record) throw new NotFoundException('Question not found.');
+      const question = withFeedback(
+        record,
+        presentation(node.quizPresentation),
+      );
       if (
         question.status !== 'approved' ||
         question.version !== node.quizVersion
@@ -649,6 +733,7 @@ export class AssessmentService {
           questionId,
           userId: user.userId,
           selectedOptionIndex,
+          requestId,
           isCorrect,
           status: isCorrect ? 'passed' : 'failed',
         },
@@ -679,6 +764,13 @@ export class AssessmentService {
           result.nodeStatus = 'mastered';
         }
       }
+      // Store exactly what the learner received. Replaying the request must
+      // not re-grade, unlock again or change any study/impact timestamps.
+      if (requestId)
+        await tx.assessmentAttempt.update({
+          where: { id: attempt.id },
+          data: { receipt: result as unknown as Prisma.InputJsonObject },
+        });
       return result;
     });
   }

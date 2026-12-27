@@ -5,10 +5,10 @@ import type { TeachingService } from '../src/teaching/teaching.service';
 type Report = Awaited<ReturnType<TeachingService['report']>>;
 describe('Classroom management and verifiable reporting', () => {
   let f: Classroom;
-  beforeAll(async () => {
+  beforeEach(async () => {
     f = await fixture();
   }, 20000);
-  afterAll(async () => f?.app.close());
+  afterEach(async () => f?.app.close());
   const path = () => '/courses/' + f.c.id;
   const report = (suffix = '') =>
     f.api<Report>(f.teacher, 'get', path() + '/analytics' + suffix);
@@ -71,7 +71,6 @@ describe('Classroom management and verifiable reporting', () => {
     );
     await f.api(f.bob, 'get', f.base, undefined, 403);
     expect(await ids()).not.toContain(f.c.id);
-    await f.retire(a);
   });
 
   it('keeps a roster scoped to the owner and course, and preserves membership on group removal', async () => {
@@ -193,6 +192,13 @@ describe('Classroom management and verifiable reporting', () => {
 
   it('matches a hand-counted gradebook and filters by current class and saved edition', async () => {
     const absent = await f.register('student');
+    await f.api(f.teacher, 'patch', path(), {
+      title: 'Graded course',
+      audience: 'enrolled',
+    });
+    await f.api(f.teacher, 'post', path() + '/students', {
+      email: f.bob.user.email,
+    });
     const a = await f.add('Counted lesson');
     const group = await f.api(f.teacher, 'post', path() + '/groups', {
       name: 'Lab',

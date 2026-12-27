@@ -33,39 +33,57 @@ export function useGraph({
   const [connection, setConnection] = useState<Connection>('connecting');
   const [members, setMembers] = useState<Presence[]>([]);
   const [storage, setStorage] = useState<StorageState>();
-  const request = useRef({ sequence: 0 });
+  const request = useRef<{ active?: AbortController; queued?: Promise<void> }>(
+    {},
+  );
   const current = useRef<Graph | null>(null);
   const needsRefresh = useRef(false);
+  const localChannel = useRef<BroadcastChannel | null>(null);
   const notifications = useRef<Y.Map<number> | null>(null);
-  const refresh = useCallback(async () => {
-    const seq = ++request.current.sequence;
-    try {
-      const data = await http<Graph>(path);
-      if (
-        seq === request.current.sequence &&
-        data.revision >= (current.current?.revision ?? 0)
-      ) {
-        current.current = data;
-        needsRefresh.current = false;
-        setGraph(data);
-        setLoadError('');
-      }
-    } catch (error) {
-      if (seq === request.current.sequence) {
-        needsRefresh.current = true;
-        if (error instanceof ApiError && [403, 404].includes(error.status)) {
-          setGraph(null);
-          current.current = null;
+  const refresh = useCallback(() => {
+    // One read for a burst of same-turn focus/online signals. A later signal
+    // (including a completed submission) invalidates an older in-flight read.
+    const state = request.current;
+    if (state.queued) return state.queued;
+    state.active?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    state.active = controller;
+    state.queued = Promise.resolve().then(async () => {
+      if (signal.aborted) return;
+      state.queued = undefined;
+      try {
+        const data = await http<Graph>(path, 'GET', undefined, signal);
+        if (
+          !signal.aborted &&
+          data.revision >= (current.current?.revision ?? 0)
+        ) {
+          current.current = data;
+          needsRefresh.current = false;
+          setGraph(data);
+          setLoadError('');
         }
-        setLoadError(failure(error));
+      } catch (error) {
+        if (!signal.aborted) {
+          needsRefresh.current = true;
+          if (error instanceof ApiError && [403, 404].includes(error.status)) {
+            setGraph(null);
+            current.current = null;
+          }
+          setLoadError(failure(error));
+        }
+      } finally {
+        if (state.active === controller) state.active = undefined;
       }
-    }
+    });
+    return state.queued;
   }, [http, path]);
 
   const changed = useCallback(
     async (shared = true) => {
       // A lost REST response must not lead us to publish a guessed graph.
       if (shared) notifications.current?.set('changed', Date.now());
+      else localChannel.current?.postMessage('progress');
       await refresh();
     },
     [refresh],
@@ -73,6 +91,17 @@ export function useGraph({
 
   useEffect(() => {
     let active = true;
+    // Notify only other windows for this account on this device. The
+    // recipient always reads its own progress from the server.
+    if (user.role === 'student' && typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel(
+        'learning:' + user.userId + ':' + treeId,
+      );
+      channel.onmessage = ({ data }) => {
+        if (active && data === 'progress') void refresh();
+      };
+      localChannel.current = channel;
+    }
     const doc = new Y.Doc();
     const notify = doc.getMap<number>('changes');
     notifications.current = notify;
@@ -144,7 +173,8 @@ export function useGraph({
         if (!active) return;
         needsRefresh.current = true;
         if (error instanceof ApiError && [403, 404].includes(error.status)) {
-          ++request.current.sequence;
+          request.current.active?.abort();
+          request.current.queued = undefined;
           current.current = null;
           setGraph(null);
           provider?.destroy();
@@ -156,7 +186,13 @@ export function useGraph({
     const incoming = (event: Y.YMapEvent<number>) => {
       if (active && !event.transaction.local) void refresh();
     };
+    let pendingFocus = false;
     const focus = () => {
+      if (pendingFocus) return;
+      pendingFocus = true;
+      queueMicrotask(() => {
+        pendingFocus = false;
+      });
       void refresh();
       void check();
     };
@@ -177,8 +213,11 @@ export function useGraph({
     window.addEventListener('offline', offline);
     return () => {
       active = false;
-      ++lifetime.sequence;
+      lifetime.active?.abort();
+      lifetime.queued = undefined;
       notifications.current = null;
+      localChannel.current?.close();
+      localChannel.current = null;
       window.clearInterval(timer);
       window.removeEventListener('online', focus);
       window.removeEventListener('focus', focus);

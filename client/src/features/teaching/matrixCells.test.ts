@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { archiveHtml } from './archive';
 import { cells, missing } from './matrixCells';
 import { choiceRows, gradeRows, matrixRows } from './csv';
 import type { Person, Report } from './types';
@@ -16,6 +17,7 @@ function student(id: string, values: Partial<Person>): Person {
     ...metrics,
     id,
     displayName: id,
+    code: 'ST-' + id,
     groupId: 'AM',
     enrolled: true,
     completedIds: [],
@@ -30,6 +32,9 @@ function student(id: string, values: Partial<Person>): Person {
 }
 const report: Report = {
   groupId: null,
+  rosterBasis: 'current',
+  courseTitle: 'Course',
+  courseRevision: 2,
   snapshotId: 'v2',
   week: '2',
   timeZone: 'Asia/Shanghai',
@@ -71,6 +76,7 @@ const report: Report = {
       firstTotal: 2,
       attempts: 2,
       id: 'q',
+      itemKey: 'q-key',
       nodeId: 'b',
       prompt: 'Check',
       options: ['0', '1', '2', '3'],
@@ -81,6 +87,8 @@ const report: Report = {
       feedback: [],
       unresolved: 2,
       incorrect: 2,
+      correctedIds: [],
+      awaitingIds: ['one', 'two'],
       commonMistakes: [
         { index: 0, option: '0', count: 1 },
         { index: 2, option: '2', count: 1 },
@@ -139,6 +147,7 @@ describe('Teaching charts', () => {
     expect(matrix[2][10]).toBe('0%');
     expect(matrixRows({ ...report, groupId: 'PM' }, zh)[1][10]).toBe('—');
     expect(grades).toHaveLength(3);
+    expect(choices[1]).toContain('q-key');
     expect(choices[1].slice(7, 13)).toEqual([1, 0, 1, 0, 'B', 'A / C']);
     for (const table of [matrix, choices, grades])
       for (const row of table.slice(1)) {
@@ -150,5 +159,57 @@ describe('Teaching charts', () => {
           report.generatedAt,
         ]);
       }
+  });
+  it('freezes class assignments, uses course codes, omits names and escapes text in a static report', () => {
+    const privateName = 'same-person-name';
+    const reportAtClose: Report = structuredClone(report);
+    reportAtClose.courseTitle = 'Class <script>bad</script>';
+    reportAtClose.students.forEach((p) => {
+      p.displayName = privateName;
+    });
+    reportAtClose.roster = [
+      {
+        code: 'ST-one',
+        displayName: privateName,
+        rosterName: null,
+        studentUserId: 'one',
+        email: 'private@example.test',
+        groupId: 'AM',
+        canEditOfficialTree: false,
+      },
+    ];
+    const archived = archiveHtml(reportAtClose, zh);
+    reportAtClose.students[0].groupId = 'PM';
+    expect(archived).not.toEqual(archiveHtml(reportAtClose, zh));
+    expect(archived).toContain('&lt;script&gt;bad');
+    expect(archived).not.toMatch(
+      /<script>|private@example.test|same-person-name/,
+    );
+    const dom = new DOMParser().parseFromString(archived, 'text/html');
+    expect(dom.querySelector('#cohort tbody th')?.textContent).toBe('ST-one');
+    expect(dom.querySelector('#cohort tbody td')?.textContent).toBe('AM');
+    expect(dom.querySelectorAll('#cohort tbody tr')).toHaveLength(4);
+    expect(dom.querySelector('script,link,img,a,iframe')).toBeNull();
+    const grades = gradeRows(reportAtClose, zh);
+    expect(grades[1][0]).toBe(grades[2][0]);
+    expect(grades[1][15]).not.toBe(grades[2][15]);
+    for (const table of [
+      grades,
+      choiceRows(report, zh),
+      matrixRows(report, zh),
+    ]) {
+      expect(table[1]).toContain('current');
+      expect(JSON.stringify(table)).not.toContain('private@example');
+    }
+  });
+  it('leaves the correction rate undefined with zero first misses', () => {
+    const row = choiceRows(
+      {
+        ...report,
+        questions: [{ ...report.questions[0], incorrect: 0, awaitingIds: [] }],
+      },
+      zh,
+    );
+    expect(row[1][row[0].indexOf('订正率')]).toBe('—');
   });
 });

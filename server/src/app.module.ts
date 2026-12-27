@@ -1,3 +1,5 @@
+import { ProjectController } from './projects/project.controller';
+import { ProjectService } from './projects/project.service';
 import { TeachingService } from './teaching/teaching.service';
 import { TeachingController } from './teaching/teaching.controller';
 import { Module } from '@nestjs/common';
@@ -27,6 +29,7 @@ import { DesignService } from './design/design.service';
 @Module({
   imports: [],
   controllers: [
+    ProjectController,
     DesignController,
     AppController,
     HealthController,
@@ -40,6 +43,7 @@ import { DesignService } from './design/design.service';
     CollabController,
   ],
   providers: [
+    ProjectService,
     DesignService,
     AppService,
     PrismaService,

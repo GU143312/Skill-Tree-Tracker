@@ -1,9 +1,29 @@
 import { useState } from 'react';
 import Compare from './Compare';
+import { scoringDetails } from './plan';
 import { useText } from '../../lib/i18n';
 import type { Design, Issue } from './types';
 
+const scoringLabels = {
+  added: ['新增题目', 'Added'],
+  removed: ['移除原题', 'Removed'],
+  prompt: ['题干', 'Prompt'],
+  choices: ['选项', 'Choices'],
+  answer: ['正确答案', 'Correct answer'],
+} satisfies Record<string, [string, string]>;
 const reasons: Record<string, [string, string]> = {
+  identity: [
+    '旧草稿中的题目无法唯一对应原题，请核对。确认后将按新题处理。',
+    'No unique match for this question in the older draft. Review it before treating it as a new question.',
+  ],
+  itemKey: [
+    '题目标识重复或属于另一课节，请重新创建该题',
+    'Question belongs to a different lesson or has a duplicate key. Recreate it.',
+  ],
+  project: [
+    '订单课的第 12 节需要写明作品任务并设置 100 分量表',
+    'Use lesson 12 of the orders course with task instructions and a 100-point rubric',
+  ],
   empty: ['先添加至少一节课', 'Add at least one lesson'],
   key: ['课节标识重复', 'Duplicate lesson key'],
   title: ['补充课节名称', 'Give this lesson a title'],
@@ -56,7 +76,16 @@ const reasons: Record<string, [string, string]> = {
   ],
 };
 const groups: Record<string, [string, string]> = {
-  feedback: ['解析更新，沿用掌握', 'Feedback changed · mastery retained'],
+  feedback: [
+    '反馈或题序更新，保留进度',
+    'Feedback or order changed · progress retained',
+  ],
+  projectOn: ['开放简报提交', 'Brief submissions open'],
+  projectOff: ['关闭提交，保留记录', 'Pause submissions and keep history'],
+  projectChanged: [
+    '新任务版本，旧作品独立保留',
+    'New task version · earlier work preserved separately',
+  ],
   add: ['新增', 'New'],
   move: ['调序或移周', 'Rescheduled'],
   quiz: ['换卷', 'New assessment'],
@@ -165,61 +194,136 @@ export default function Review({
           </label>
         </div>
       )}
-      {d.changes.map(({ key, title, kinds, completions }) => {
-        const old = d.live.lessons.find((l) => l.key === key),
-          next = d.document.lessons.find((l) => l.key === key);
-        return (
-          <div className="change-item stack compact" key={key}>
-            <div className="actions spread">
-              <b>{title || t('课程安排', 'Syllabus')}</b>
-              <div className="actions">
-                {kinds.map((k) => (
-                  <span className="badge" key={k}>
-                    {t(...(groups[k] ?? [k, k]))}
-                  </span>
-                ))}
+      {d.changes.map(
+        ({
+          key,
+          title,
+          kinds,
+          completions,
+          inProgress,
+          unresolved,
+          retake,
+        }) => {
+          const old = d.live.lessons.find((l) => l.key === key),
+            next = d.document.lessons.find((l) => l.key === key);
+          return (
+            <div className="change-item stack compact" key={key}>
+              <div className="actions spread">
+                <b>{title || t('课程安排', 'Syllabus')}</b>
+                <div className="actions">
+                  {kinds.map((k) => (
+                    <span className="badge" key={k}>
+                      {t(...(groups[k] ?? [k, k]))}
+                    </span>
+                  ))}
+                </div>
               </div>
+              {kinds.some((k) =>
+                ['quiz', 'feedback', 'retire'].includes(k),
+              ) && (
+                <div className="actions" data-impact="learning">
+                  <span>
+                    {t('进行中', 'In progress')} · {inProgress}
+                  </span>
+                  <span>
+                    {t('已完成', 'Completed')} · {completions}
+                  </span>
+                  <span>
+                    {t('待订正题次', 'Open mistakes')} · {unresolved}
+                  </span>
+                  {!kinds.includes('retire') && (
+                    <b>
+                      {t('需要重做', 'Need to restart')} ·{' '}
+                      {next?.mastery === 'unset' && kinds.includes('quiz')
+                        ? '—'
+                        : retake}
+                    </b>
+                  )}
+                </div>
+              )}
+              {kinds.includes('quiz') && old && next && (
+                <div data-impact="scoring" className="stack compact">
+                  {scoringDetails(old, next).map(({ from, to, fields }) => (
+                    <small key={String(from) + '-' + String(to)}>
+                      {from && to && from !== to
+                        ? 'Q' + from + ' → Q' + to
+                        : 'Q' + (to ?? from)}
+                      {' · '}
+                      {fields.map((f) => t(...scoringLabels[f])).join(' / ')}
+                    </small>
+                  ))}
+                  {inProgress + completions > 0 && (
+                    <small>
+                      {t(
+                        '沿用掌握时，' +
+                          inProgress +
+                          ' 人需从新题组开始。选择重新学习时，共 ' +
+                          (inProgress + completions) +
+                          ' 人需重新完成本节。',
+                        'Carrying mastery means ' +
+                          inProgress +
+                          ' learners start over. Requiring a retake means ' +
+                          (inProgress + completions) +
+                          ' learners repeat this lesson.',
+                      )}
+                    </small>
+                  )}
+                </div>
+              )}
+              {kinds.includes('quiz') && inProgress > 0 && (
+                <small className="warning">
+                  {t(
+                    '沿用掌握只适用于已完成本节的学生。未完成的学生将从新题组开始。',
+                    'Only completed lessons can carry over. Learners still in progress will start this new assessment from the beginning.',
+                  )}
+                </small>
+              )}
+              {old?.project &&
+                (kinds.includes('retire') ||
+                  kinds.includes('projectChanged') ||
+                  kinds.includes('projectOff')) && (
+                  <small>
+                    {t(
+                      '已交作品和反馈将保留在原任务下。该任务关闭期间只可查看。',
+                      'Submissions and feedback stay with the previous task and are read-only while it is closed.',
+                    )}
+                  </small>
+                )}
+              {kinds.includes('move') && (
+                <small>
+                  {t('周次', 'Week')} · {old?.week ?? '—'} → {next?.week ?? '—'}
+                </small>
+              )}
+              {kinds.includes('quiz') && (
+                <small>
+                  {next?.mastery === 'keep'
+                    ? t('沿用原掌握', 'Carry mastery')
+                    : next?.mastery === 'retake'
+                      ? t('重新学习', 'Require a retake')
+                      : t('未选择', 'Undecided')}
+                </small>
+              )}
+              {kinds.includes('requires') && (
+                <small>
+                  {[
+                    old?.requires
+                      .map(
+                        (k) => d.live.lessons.find((n) => n.key === k)?.title,
+                      )
+                      .join(' / ') || '—',
+                    next?.requires
+                      .map(
+                        (k) =>
+                          d.document.lessons.find((n) => n.key === k)?.title,
+                      )
+                      .join(' / ') || '—',
+                  ].join(' → ')}
+                </small>
+              )}
             </div>
-            {completions > 0 && (
-              <small>
-                {t(
-                  '当前题组受影响的掌握记录',
-                  'Affected completions in the current edition',
-                )}{' '}
-                · {completions}
-              </small>
-            )}
-            {kinds.includes('move') && (
-              <small>
-                {t('周次', 'Week')} · {old?.week ?? '—'} → {next?.week ?? '—'}
-              </small>
-            )}
-            {kinds.includes('quiz') && (
-              <small>
-                {next?.mastery === 'keep'
-                  ? t('沿用原掌握', 'Carry mastery')
-                  : next?.mastery === 'retake'
-                    ? t('重新学习', 'Require a retake')
-                    : t('未选择', 'Undecided')}
-              </small>
-            )}
-            {kinds.includes('requires') && (
-              <small>
-                {[
-                  old?.requires
-                    .map((k) => d.live.lessons.find((n) => n.key === k)?.title)
-                    .join(' / ') || '—',
-                  next?.requires
-                    .map(
-                      (k) => d.document.lessons.find((n) => n.key === k)?.title,
-                    )
-                    .join(' / ') || '—',
-                ].join(' → ')}
-              </small>
-            )}
-          </div>
-        );
-      })}
+          );
+        },
+      )}
       {d.live.lessons.length > 0 && (
         <details className="editor-details">
           <summary>{t('展开字段差异', 'Compare individual fields')}</summary>

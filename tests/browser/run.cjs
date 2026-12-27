@@ -115,8 +115,12 @@ async function main() {
       displayName: 'Test' + randomUUID().slice(0, 8),
       password: randomUUID(),
     });
-  const enter = async (auth, options = {}) => {
-    const p = await browser.newPage({
+  const enter = async (
+    auth,
+    { shareContext = false, ...options } = {},
+    sibling,
+  ) => {
+    const settings = {
       locale: options.locale || 'zh-CN',
       viewport: options.viewport || { width: 1600, height: 1000 },
       storageState: {
@@ -136,7 +140,12 @@ async function main() {
           },
         ],
       },
-    });
+    };
+    const p = sibling
+      ? await sibling.context().newPage()
+      : shareContext
+        ? await (await browser.newContext(settings)).newPage()
+        : await browser.newPage(settings);
     pages.push(p);
     p.setDefaultTimeout(9000);
     p.on('pageerror', (x) => errors.push(x.message.slice(0, 200)));
@@ -153,7 +162,7 @@ async function main() {
     fs.mkdirSync(process.env.BROWSER_SCREENSHOTS, { recursive: true });
     await page.screenshot({
       path: path.join(process.env.BROWSER_SCREENSHOTS, name + '.png'),
-      fullPage: true,
+      ...(typeof page.viewportSize === 'function' ? { fullPage: true } : {}),
     });
   };
   try {
@@ -164,6 +173,7 @@ async function main() {
       args: ['--disable-background-networking', '--no-first-run'],
     });
     const harness = {
+      api,
       request,
       register,
       enter,
@@ -181,6 +191,12 @@ async function main() {
       'course',
       'studio',
       'charts',
+      'continuity',
+      'privacy',
+      'sync',
+      'delivery',
+      'corrections',
+      'projects',
     ];
     const selected = process.env.BROWSER_FLOW;
     if (selected) assert(flows.includes(selected), 'Unknown browser flow');

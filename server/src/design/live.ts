@@ -6,7 +6,9 @@ import {
   type AssessmentQuestion,
   type Tree,
 } from '@prisma/client';
+import { taskIdentity } from './task';
 import { asMetadata, bumpGraph } from '../tree/graph-state';
+import { presentationOf, presentQuestions } from './presentation';
 import { layoutDraft } from '../tree/layout';
 import { captureGraph } from '../tree/snapshots';
 import {
@@ -35,6 +37,7 @@ function stableKey(n: Node) {
 function viewQuestion(q: AssessmentQuestion): Quiz {
   const choices = Array.isArray(q.options) ? q.options.map(String) : [];
   return {
+    itemKey: q.itemKey,
     prompt: q.prompt,
     target: q.learningTarget ?? '',
     options: choices,
@@ -59,9 +62,10 @@ export function guessWeek(subtitle: unknown) {
 function toLesson(n: LiveNode, requires: string[]): Lesson {
   const meta = asMetadata(n.metadata);
   const lesson = materialSchema.safeParse(meta.lesson);
-  const questions = n.assessmentQuestions
-    .filter((q) => q.version === n.quizVersion)
-    .map(viewQuestion);
+  const questions = presentQuestions(
+    n.assessmentQuestions.filter((q) => q.version === n.quizVersion),
+    n.quizPresentation,
+  ).map(viewQuestion);
   const key = stableKey(n);
   return {
     title: n.title,
@@ -189,6 +193,14 @@ export function compare(doc: CourseDocument, live: Live) {
   for (const [i, n] of doc.lessons.entries()) {
     const old = live.all.get(n.key),
       kinds: string[] = [];
+    if (old?.project !== n.project)
+      kinds.push(n.project ? 'projectOn' : 'projectOff');
+    if (
+      old &&
+      (old.project || n.project) &&
+      taskIdentity(old).taskKey !== taskIdentity(n).taskKey
+    )
+      kinds.push('projectChanged');
     if (!old) kinds.push('add');
     else {
       if (!released.has(n.key)) kinds.push('reactivate');
@@ -260,7 +272,9 @@ export async function release(
   for (const [i, lesson] of doc.lessons.entries()) {
     const existing = live.nodes.get(lesson.key);
     const meta = asMetadata(existing?.metadata ?? null);
-    const changed = !existing || !sameQuiz(live.all.get(lesson.key)!, lesson);
+    const before = live.all.get(lesson.key);
+    const changed = !before || newAssessment(before, lesson);
+    const redisplay = !!before && !changed && !sameQuiz(before, lesson);
     const version = existing
       ? changed
         ? await nextVersion(tx, existing)
@@ -270,6 +284,11 @@ export async function release(
       title: lesson.title,
       manualLocked: lesson.locked,
       quizVersion: version,
+      ...(changed
+        ? { quizPresentation: Prisma.DbNull }
+        : redisplay
+          ? { quizPresentation: presentationOf(lesson, version) }
+          : {}),
       metadata: {
         ...meta,
         label: lesson.title,
@@ -291,6 +310,7 @@ export async function release(
       existing &&
       !existing.archivedAt &&
       !changed &&
+      !redisplay &&
       existing.title === data.title &&
       existing.manualLocked === data.manualLocked &&
       isDeepStrictEqual(meta, data.metadata);
@@ -308,6 +328,7 @@ export async function release(
         await tx.assessmentQuestion.createMany({
           data: lesson.questions.map((q, batchIndex) => ({
             nodeId: node.id,
+            itemKey: q.itemKey,
             version,
             batchIndex,
             createdBy: author,
@@ -324,11 +345,7 @@ export async function release(
             choiceFeedback: q.feedback,
           })),
         });
-      if (
-        existing &&
-        (lesson.mastery === 'keep' ||
-          !newAssessment(live.all.get(lesson.key)!, lesson))
-      )
+      if (existing && lesson.mastery === 'keep')
         await carryCompletions(tx, existing, version);
     }
   }

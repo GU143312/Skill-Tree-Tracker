@@ -288,7 +288,17 @@ describe('Studio publication and recovery', () => {
       'get',
       '/courses/' + clone.courseId + '/design',
     );
-    expect(copy.document.lessons).toEqual((await read()).live.lessons);
+    const source = (await read()).live.lessons;
+    const cloned = structuredClone(copy.document.lessons);
+    cloned.forEach((l, i) =>
+      l.questions.forEach((question, j) => {
+        const original = source[i].questions[j].itemKey;
+        expect(question.itemKey).toBeTruthy();
+        expect(question.itemKey).not.toBe(original);
+        question.itemKey = original;
+      }),
+    );
+    expect(cloned).toEqual(source);
     expect(copy.document.syllabus.memo).toBe('');
     expect(copy.live.lessons).toEqual([]);
     expect(copy.impact.attempts).toBe(0);
@@ -338,6 +348,7 @@ describe('Studio publication and recovery', () => {
     });
     await publish(updated);
     expect((await graph()).nodes[0].metadata.status).toBe('mastered');
+    expect((await graph()).nodes[0].quizVersion).toBe(node.quizVersion);
     d = await read();
     d.document.lessons[0].questions[0].prompt = 'Explain the number of rows.';
     d = await save(d);
@@ -346,7 +357,7 @@ describe('Studio publication and recovery', () => {
     d.document.lessons[0].mastery = 'keep';
     await publish(await save(d));
     const carried = await f.prisma.learningCompletion.findFirstOrThrow({
-      where: { nodeId: node.id, version: 3 },
+      where: { nodeId: node.id, version: 2 },
     });
     expect(carried).toMatchObject({
       reason: 'carry',
@@ -359,7 +370,7 @@ describe('Studio publication and recovery', () => {
     expect((await graph()).nodes[0]).toMatchObject({
       id: node.id,
       metadata: { status: 'available' },
-      quizVersion: 4,
+      quizVersion: 3,
     });
     const [question] = await questions();
     const version = tree + '/versions/' + release.snapshot.id;
@@ -377,11 +388,11 @@ describe('Studio publication and recovery', () => {
         status,
       );
     const check = await peek();
-    const changed = check.changes.find((row) => row.from === 4 && row.to === 1);
+    const changed = check.changes.find((row) => row.from === 3 && row.to === 1);
     expect(changed?.kinds).toContain('quiz');
     await f.answer(f.alice, node, question, 0);
     await restore(check, 409);
-    expect((await graph()).nodes[0].quizVersion).toBe(4);
+    expect((await graph()).nodes[0].quizVersion).toBe(3);
     const stale = await save(await read());
     await restore(await peek());
     const back = (await graph()).nodes[0];

@@ -45,6 +45,16 @@ export const enrollmentInput = z
     groupId: z.string().min(1).nullable().optional(),
   })
   .strict();
+export const rosterNameInput = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .max(80)
+      .regex(/^[^\r\n]*$/),
+    expected: z.string().max(80).nullable(),
+  })
+  .strict();
 export const assignmentInput = z
   .object({ groupId: z.string().min(1).nullable() })
   .strict();

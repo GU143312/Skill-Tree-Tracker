@@ -4,6 +4,7 @@ import { failure, type Http } from '../../lib/http';
 import type { CourseSummary } from '../../types/app';
 import type { OpenTree } from '../learning/types';
 import Icon from '../../components/Icon';
+import InstructorProjects from '../projects/InstructorProjects';
 import Analytics from './Analytics';
 import { stamp, type Design } from '../design/types';
 import Roster from './Roster';
@@ -21,7 +22,7 @@ type Props = {
   onBack: () => void;
   reloadKey: number;
 };
-type View = 'summary' | 'analysis' | 'roster' | 'settings';
+type View = 'summary' | 'analysis' | 'roster' | 'settings' | 'projects';
 export default function Classroom({
   design,
   http,
@@ -48,6 +49,9 @@ export default function Classroom({
   const tabs = {
     summary: t('学习进度', 'Progress'),
     analysis: t('节点与错题', 'Lessons & questions'),
+    ...(course.sourceKey === 'python-orders'
+      ? { projects: t('结课作品', 'Final projects') }
+      : {}),
     roster: t('班级与名单', 'Classes & roster'),
     settings: t('课程设置', 'Settings'),
   };
@@ -108,7 +112,10 @@ export default function Classroom({
     report.groupId === (group || null) &&
     report.snapshotId === (version || null) &&
     (report.week ?? '') === week;
-  async function revise(key: string, prompt?: string) {
+  async function revise(
+    key: string,
+    item?: import('../design/types').ItemTarget,
+  ) {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -123,12 +130,35 @@ export default function Classroom({
             'This draft no longer contains that lesson. Check the design first.',
           ),
         );
+      if (
+        item &&
+        state.quizVersions[key] === item.version &&
+        !lesson.questions.some((q) => q.itemKey === item.itemKey) &&
+        lesson.questions.some((q) => !q.itemKey)
+      )
+        throw new Error(
+          t(
+            '旧草稿中有题目无法唯一对应。请打开课程设计，选择“核对题目”。',
+            'The older draft has unmatched questions. Open Course design and choose Check question.',
+          ),
+        );
+      if (
+        item &&
+        (state.quizVersions[key] !== item.version ||
+          !lesson.questions.some((q) => q.itemKey === item.itemKey))
+      )
+        throw new Error(
+          t(
+            '题组已更新，或该题已从草稿中移除。请刷新报表并核对课程设计。',
+            'This edition changed or the draft no longer contains the question. Refresh the report and check Course design.',
+          ),
+        );
       if (!state.draftId)
         await http(route, 'PATCH', {
           ...stamp(state),
           document: state.document,
         });
-      design(course.id, key, prompt);
+      design(course.id, key, item);
     } catch (e) {
       setError(failure(e));
     } finally {
@@ -213,7 +243,13 @@ export default function Classroom({
           {message}
         </div>
       )}
-      {view === 'settings' ? (
+      {view === 'projects' ? (
+        <InstructorProjects
+          http={http}
+          courseId={course.id}
+          design={() => design(course.id, 'orders.deliver')}
+        />
+      ) : view === 'settings' ? (
         <section className="management-grid">
           <div className="panel stack">
             <h2>{t('课程信息', 'Course details')}</h2>
@@ -259,8 +295,8 @@ export default function Classroom({
             )}
             <p className="muted">
               {t(
-                '删除会移除课程和关联的技能树，无法撤销。已有作答、进度、学习目标、笔记、收藏或个人路径修改时，请使用归档。',
-                'Deletion permanently removes the course and related trees. Use archive if attempts, progress, goals, notes, bookmarks or edited plans exist.',
+                '删除会移除课程和关联的技能树，无法撤销。已有作答、进度、学习目标、笔记、收藏、自检、作品草稿、提交或个人路径修改时，请使用归档。',
+                'Deletion permanently removes the course and related trees. Use archive if attempts, progress, goals, notes, bookmarks, self-checks, project drafts, submissions or edited plans exist.',
               )}
             </p>
             <button
@@ -388,7 +424,7 @@ export default function Classroom({
                 questions={view === 'analysis'}
                 visit={visit}
                 revise={revise}
-                busy={busy}
+                busy={busy || loading}
               />
             ))}
         </>

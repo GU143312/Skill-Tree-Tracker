@@ -7,6 +7,7 @@ import type { CourseDocument, Quiz, Unit } from './types';
 type Props = {
   doc: CourseDocument;
   unit: Unit;
+  supportsProject: boolean;
   live?: Unit;
   quiz: boolean;
   setQuiz: (value: boolean) => void;
@@ -31,6 +32,7 @@ export function WeekOptions({ weeks }: { weeks: number }) {
 export default function UnitEditor({
   doc,
   unit: u,
+  supportsProject,
   live,
   quiz,
   setQuiz,
@@ -382,6 +384,36 @@ export default function UnitEditor({
               </button>
             </div>
           </details>
+          {(supportsProject || u.project) && (
+            <section className="project-invite stack compact">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={!!u.project}
+                  onChange={(e) =>
+                    patch({
+                      project: e.target.checked ? 'sales-brief' : undefined,
+                    })
+                  }
+                />
+                {t('启用结课简报提交', 'Enable final brief submissions')}
+              </label>
+              <small>
+                {t(
+                  '发布后，在册学生可以提交正文和地区金额。教师按本节量表逐项复核，图表和脚本在课堂核验。关闭后已有记录仍可查阅。',
+                  'Once published, enrolled learners can submit text and regional totals. Review with this rubric and inspect charts and scripts in class. Pausing keeps the records readable.',
+                )}
+              </small>
+              {u.project && (
+                <small>
+                  {t(
+                    '在学生预览中试填。变动任务、检查点或量表会开启新的任务版本。',
+                    'Try it in Student preview. Editing the task, checkpoints or rubric creates a separate task version.',
+                  )}
+                </small>
+              )}
+            </section>
+          )}
           <small>
             {t('稳定标识', 'Lesson key')} · {u.key}
           </small>
@@ -427,8 +459,8 @@ export default function UnitEditor({
             <>
               <small>
                 {t(
-                  '每次修改后请重新审核。只更新讲解和反馈会沿用掌握。',
-                  'Review after editing. Changes to feedback alone carry mastery forward.',
+                  '每次修改后请重新审核。只改讲解、反馈或题序会保留答题进度。',
+                  'Review after editing. Feedback and question order changes preserve attempts and progress.',
                 )}
               </small>
               {u.questions.map((q, i) => {
@@ -440,7 +472,7 @@ export default function UnitEditor({
                 return (
                   <fieldset
                     className="stack compact quiz-editor"
-                    key={i}
+                    key={q.itemKey ?? i}
                     id={'quiz-' + i}
                     tabIndex={-1}
                   >
@@ -450,6 +482,65 @@ export default function UnitEditor({
                         ? t('已审核', 'Reviewed')
                         : t('待审核', 'Review needed')}
                     </legend>
+                    {!q.itemKey && !!live?.questions.length && (
+                      <div className="warning stack compact">
+                        <p>
+                          {t(
+                            '无法把这道旧题唯一对应到当前题组。请对照当前版检查题干、选项和答案。作为新题会更换本节评分版本。',
+                            'This older question has no unique match. Check the prompt, choices and answer against the live version. A new question starts a new scoring version for this lesson.',
+                          )}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            revise(
+                              i,
+                              { itemKey: crypto.randomUUID() },
+                              'identity',
+                            )
+                          }
+                        >
+                          {t(
+                            '确认为新题并重新审核',
+                            'Treat as new and review again',
+                          )}
+                        </button>
+                      </div>
+                    )}
+                    {u.questions.length > 1 && (
+                      <div className="actions">
+                        {[-1, 1].map((step) => (
+                          <button
+                            key={step}
+                            disabled={!u.questions[i + step]}
+                            aria-label={t(
+                              (step < 0 ? '上移' : '下移') +
+                                '第 ' +
+                                (i + 1) +
+                                ' 题',
+                              'Move question ' +
+                                (i + 1) +
+                                (step < 0 ? ' up' : ' down'),
+                            )}
+                            onClick={() => {
+                              const items = [...u.questions];
+                              items.splice(i, 1);
+                              items.splice(i + step, 0, q);
+                              patch({ questions: items });
+                              requestAnimationFrame(() =>
+                                document
+                                  .getElementById('quiz-' + (i + step))
+                                  ?.focus(),
+                              );
+                            }}
+                          >
+                            {step < 0
+                              ? t('↑ 上移', '↑ Move up')
+                              : t('↓ 下移', '↓ Move down')}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <label>
                       {t('考查目标', 'Learning target')}
                       <input

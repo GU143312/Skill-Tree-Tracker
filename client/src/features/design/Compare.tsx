@@ -18,6 +18,7 @@ const names: Record<string, string> = {
   type: '类型',
   objective: '目标',
   task: '任务',
+  project: '作品提交',
   input: '示例输入',
   example: '示例',
   output: '输出',
@@ -49,6 +50,10 @@ export default function Compare({
   const t = useText();
   const changes = differences(base, local);
   function display(field: string, v: string) {
+    if (field === 'project')
+      return v === 'sales-brief'
+        ? t('开启简报提交', 'Brief submissions enabled')
+        : t('关闭', 'Paused');
     if (field === 'correctOptionIndex') return 'ABCD'[Number(v)] ?? '—';
     if (
       (field === 'locked' || field === 'reviewed') &&

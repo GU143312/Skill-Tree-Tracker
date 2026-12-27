@@ -1,72 +1,81 @@
 # Skill Tree Tracker
 
-**English** · [简体中文](README.zh-CN.md) · [v1.3 notes](docs/releases/v1.3.md) · [Classroom guide](docs/classroom.md) · [Upgrade and test](docs/verification.md) · [Architecture](docs/architecture.md)
+**English** · [简体中文](README.zh-CN.md) · [v1.4 notes](docs/releases/v1.4.md) · [Classroom guide](docs/classroom.md) · [Tests and upgrades](docs/verification.md) · [Architecture](docs/architecture.md)
 
-Skill Tree Tracker is a local learning platform. Students follow a map of prerequisites and see what they can study next. Teachers can trace a common wrong answer back to a lesson, revise it in a private draft and publish it without losing the previous results.
+Skill Tree Tracker is a local learning platform. Learners follow prerequisites, practise and revisit mistakes. Instructors can open a frequently missed question, improve its hint and see who still needs help. **v1.4** keeps partial progress during feedback edits and adds an optional final project with a revision history.
 
-![A learner has finished two weeks and can now study regional sales](docs/images/v1.3/en-progress.png)
+![An instructor compares two sales briefs. A missing region accounts for the difference between ¥1,080 and ¥1,150.](docs/images/v1.4/en-project-compare.png)
 
-[Course design](docs/images/v1.3/en-design.png) · [Daily activity](docs/images/v1.3/en-activity.png) · [Class mastery matrix](docs/images/v1.3/en-matrix.png) · [First-choice errors](docs/images/v1.3/en-misses.png)
+[Weekly progress](docs/images/v1.3/en-progress.png) · [Course design](docs/images/v1.3/en-design.png) · [Daily activity](docs/images/v1.3/en-activity.png) · [Mastery matrix](docs/images/v1.3/en-matrix.png) · [Correction details](docs/images/v1.4/en-correction-detail.png)
 
 ## A project you can teach
 
-**v1.3** includes a four-week Python project. Students investigate why regional sales add up to ¥70 less than the total. They clean 18 synthetic order rows, reconcile the figures, plot sales by region and write a one-page report. The [starter guide](content/courses/python-orders/guide.md) includes three warm-up questions and an English glossary.
+Why is the regional sales total ¥70 below the ledger? Students trace the discrepancy to one paid order, explain a missing region and submit a revised brief. The [starter guide](content/courses/python-orders/guide.md) includes three warm-up questions and a glossary.
 
-| Course kit | What students do |
+| Course kit | Student work |
 | --- | --- |
-| [Python data analysis](content/courses/python-orders/) · 4 × 90 min | Complete 12 lessons and 24 questions. Work from [orders.csv](content/courses/python-orders/orders.csv) to a [reproducible report](content/courses/python-orders/report.md). |
-| [SQL library lab](content/courses/library-joins/) · 35 min | Join three tables in [SQLite](content/courses/library-joins/library.sql) and explain why two books appear in three loans. One lesson, two questions. |
+| [Python data analysis](content/courses/python-orders/) · 4 × 90 min | Clean 18 synthetic rows from [orders.csv](content/courses/python-orders/orders.csv), reconcile 13 valid orders, plot the regions and write a [one-page report](content/courses/python-orders/report.md). 12 lessons and 24 quiz questions. |
+| [SQL library lab](content/courses/library-joins/) · 35 min | Join three tables in [SQLite](content/courses/library-joins/library.sql). Explain how two books can appear in three loans. One lesson and two questions. |
 
-Both kits are taught in **Simplified Chinese**. English and Chinese controls are available throughout the workflow. Students run their own code locally. The app records quiz mastery separately from the project checklist and 100-point self-assessment. Teachers review the project in class.
+The interface supports English and Simplified Chinese. Both course kits are written in Chinese. Code, charts and source files stay on the learner's machine. Only the sales brief's text and key figures are submitted. Quiz mastery, private self-assessment and teacher marks are independent.
 
 ## Local setup
 
-Use Node.js 24, npm and PostgreSQL 15. Docker Compose is optional. With dependencies and the database installed, all core workflows run locally with the model keys blank.
+Use Node.js 24, npm and PostgreSQL 15. Docker Compose is optional. With dependencies installed and the database running, leave model keys blank. The learning, reporting and project workflows run locally.
 
-1. Run `npm run setup` from the project root. This installs the three lockfiles and generates Prisma Client.
-2. For a new setup, copy [server/.env.example](server/.env.example) to `server/.env`. Keep any existing configuration. Start the example database with `docker compose up -d db` or point `DATABASE_URL` to your local PostgreSQL database.
-3. **Upgrading an existing database?** [Back up and rehearse the migration](docs/verification.md#upgrading-an-existing-database). Skip both demo seeds. For a new demo database, run the following once the database is ready.
+1. From the repository root, run `npm run setup`. It installs all three lockfiles and generates Prisma Client.
+2. For a first setup, copy [server/.env.example](server/.env.example) to `server/.env`. Keep existing configuration. Start the example database with `docker compose up -d db` or set `DATABASE_URL` to a local PostgreSQL database.
+3. **Existing course records?** [Back up and rehearse the upgrade](docs/verification.md#upgrading-an-existing-database) before running migrations. Skip all demo commands. For a **new demo database**, use the following commands in one terminal.
 
 ```sh
 npm run db:migrate
 npm run db:seed
 npm run db:classroom
+npm run db:projects
 npm run dev:server
 ```
 
-4. Run `npm run dev:client` in another terminal. Open [Skill Tree Tracker](http://127.0.0.1:5173). Check [database readiness](http://127.0.0.1:3001/health) and [collaboration](http://127.0.0.1:3001/collab) if needed.
+4. In another terminal, run `npm run dev:client`. Open [Skill Tree Tracker](http://127.0.0.1:5173). Check [database readiness](http://127.0.0.1:3001/health) and [collaboration](http://127.0.0.1:3001/collab) if needed.
 
-The [client defaults](client/.env.example) connect to port 3001 over HTTP and WebSocket. A blank `JWT_SECRET` gives development sessions a temporary key. Set a private stable value to keep sessions across restarts.
+The [client defaults](client/.env.example) use HTTP and WebSocket on port 3001. A blank `JWT_SECRET` produces a temporary development key. Set a private stable value to preserve sessions across restarts.
 
 ## Try both roles
 
-Use separate browser profiles. The optional `db:seed` command creates a six-lesson Web course and these local accounts. You can also register your own accounts and skip both seeds.
+The three demo commands are optional. `db:seed` creates a six-lesson Web course and these local accounts. Open separate browser profiles to use both roles. For a fresh course with your own accounts, run only the migration and start the app, then register a teacher and a student.
 
 | Role | Demo email | Demo password |
 | --- | --- | --- |
 | Teacher | `teacher@example.com` | `teacher123` |
 | Student | `student@example.com` | `student123` |
 
-**Teach the new project.** As the teacher, open **Course kits → Import kit** for *Python 数据分析实战 · 从订单到销售报告*. Use **Preview** to check a new learner, completed prerequisites or an incorrect answer. Select **Review & publish → Confirm publication**. Reopening the kit keeps local edits. As the student, open **View Official Tree**, choose lesson 01 and download the starter files. By week three, compare the regional totals against individual orders in lesson 07.
+**Review an existing brief.** `db:projects` adds **Order brief · project demo**. Open **Manage → Final projects**. Two learners share the same display name. Use their course codes to distinguish them. Open the pending review to compare versions 1 and 2. The demo student owns the other brief, which has been returned. Sign in as that student to revise it, then review the rubric and confirm the chart and script in class. The seed skips an existing Python kit owned by the demo teacher.
 
-**Explore a class with existing results.** The optional `db:classroom` step adds a separate six-lesson Python sample and a database sample. Use `npm run db:classroom -- --zh` on the first run for Chinese samples. Reruns preserve existing work. In **Data analysis with Python → Manage**, the simulated class starts at **2/8 finished, 22/31 correct first tries and 37 graded attempts**. Retry the missed aggregation question as the demo student. Practice leaves the new total at 38 and first tries at 22/31.
+**Follow one correction.** `db:classroom` adds a separate six-lesson Python class and a database sample. Open **Data analysis with Python → Manage → Lessons & questions → Group & aggregate**. The class starts at 2 of 8 finished, 22/31 first answers correct and 37 graded attempts. As the student, correct the outstanding aggregation question and practise. Refresh as the teacher. The counts become **4 first misses, 3 corrected and 1 outstanding**. Attempts reach 38. First answers remain 22/31.
 
-## What changed in v1.3
+![Before correction, four learners initially missed the question and two still need help](docs/images/v1.4/en-corrections.png)
 
-| For students | For teachers |
+**Teach your own course.** With a new instructor account, import *Python 数据分析实战 · 从订单到销售报告* under **Course kits**. Reopening the same kit keeps that instructor's work. In lesson 12, optionally select **Enable final brief submissions**. Preview, review and publish. Enroll your student, then follow the [classroom walkthrough](docs/classroom.md#optional-sales-brief). With submissions disabled, the class can still complete the project locally.
+
+For Chinese sample data, append `-- --zh` to `npm run db:classroom` and `npm run db:projects` on their first runs. Rerunning either preserves existing work.
+
+## What changed in v1.4
+
+| Workflow | Behaviour |
 | --- | --- |
-| Choose an official or personal path. Jump from weekly progress to an available lesson or inspect missing prerequisites. | Start with a blank course, a kit or a copy of your published content. Schedule lessons, edit questions, preview and check changes before release. |
-| Review 7 or 28 days of activity. Retry mistakes from one course or open all courses from the navigation bar. Practise after passing. | Filter by class, edition and week. Compare mastery counts, inspect first choices and open a revision draft. Export students, mastery or choices to CSV. |
-| Keep goals, notes, bookmarks and self-checks private. Recover notes from retired lessons. | Resolve draft conflicts, choose carry-over or retake for changed quizzes and preview a restore. Earlier submissions remain linked to their questions. |
+| Improve a lesson | Reordering questions and editing hints, explanations, difficulty or teaching targets retain graded work. Changing the scoring rules shows affected question numbers and learner counts before publication. |
+| Resume learning | Switch between weekly progress, a 7- or 28-day activity view and the exact missed question. Tabs refresh on reconnect. A retried submission can reuse its receipt. Unsaved notes and checks stay available within the open workspace during course edits. |
+| Report outcomes | Filter by class, edition and week. Inspect correction lists and export grades, mastery or choices to CSV. Historical quizzes use current class membership. Download an HTML report to preserve the selected roster and results at that moment. |
+| Submit a sales brief | Save a private draft, preview a fixed version and respond to instructor feedback. The instructor can return the work or approve a revision. This pilot is off by default and limited to the original orders kit. |
+| Recover work | Restore confirmations bind to one checkpoint. Published courses must keep at least one lesson. Oversized design drafts pause saving and offer a private JSON download for manual recovery. |
 
 ## Repository map
 
 | Path | Contents |
 | --- | --- |
-| [client/](client/README.md) | React, Vite and React Flow. Learning, course design, graph and reporting views. |
+| [client/](client/README.md) | React, Vite and React Flow. Learning, design, graph, reports and project review. |
 | [server/](server/README.md) | NestJS, Prisma, PostgreSQL and Hocuspocus. [Local HTTP examples](server/api-test.http). |
-| [content/courses/](content/courses/) | Original lesson manifests, quizzes, synthetic data and local exercises. |
-| [tests/browser/](tests/browser/) · [tests/content/](tests/content/) | Browser workflows and independent checks of the teaching examples. |
-| [docs/](docs/) | Classroom guide, API, migration checks, [release history](docs/releases/) and [archive](docs/archive/). |
+| [content/courses/](content/courses/) | Original course kits, synthetic data and local exercises. |
+| [tests/browser/](tests/browser/) · [tests/content/](tests/content/) | Browser workflows and independent teaching examples. |
+| [docs/](docs/README.md) | Classroom guide, API, [release history](docs/releases/) and [archive](docs/archive/). |
 
-Run `npm run lint`, `npm test` and `npm run build` from the root. With a disposable test database, use `npm run test:classroom` to verify both the sample figures and a complete 12-lesson journey. The [verification guide](docs/verification.md) covers the HTTP, browser and collaboration suites, the two benchmarks and [CI](.github/workflows/ci.yml).
+Run `npm run lint`, `npm test` and `npm run build` from the root. With a disposable test database, `npm run test:classroom` checks the sample figures, the full course and the optional project demo. See the [verification guide](docs/verification.md) for HTTP, browser and collaboration suites, material checks, benchmarks and [CI](.github/workflows/ci.yml).

@@ -12,6 +12,8 @@ export type Version = {
 };
 export type Member = {
   studentUserId: string;
+  code: string;
+  rosterName: string | null;
   displayName: string;
   email: string;
   groupId: string | null;
@@ -24,6 +26,7 @@ export type Metrics = {
   firstCorrect: number;
 };
 export type Person = Metrics & {
+  code: string;
   id: string;
   displayName: string;
   groupId: string | null;
@@ -52,6 +55,7 @@ export type Unit = Metrics & {
   mastered: number;
 };
 export type QuestionRow = Metrics & {
+  itemKey: string;
   options: string[];
   firstChoices: number[];
   version: number;
@@ -64,10 +68,15 @@ export type QuestionRow = Metrics & {
   nodeId: string;
   prompt: string;
   incorrect: number;
+  correctedIds: string[];
+  awaitingIds: string[];
   commonMistake: { option: string; count: number } | null;
 };
 export type Report = {
   generatedAt: string;
+  rosterBasis: 'current';
+  courseTitle: string;
+  courseRevision: number | null;
   timeZone: string;
   weeks: (number | null)[];
   week: string;

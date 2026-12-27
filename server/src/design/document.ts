@@ -19,6 +19,7 @@ const text = z.string().max(5000);
 export const materialSchema = z
   .object({
     key,
+    project: z.literal('sales-brief').optional(),
     week: z.number().int().min(1).max(52).nullable(),
     minutes: z.number().int().min(0).max(600),
     objective: text,
@@ -42,6 +43,7 @@ export const materialSchema = z
 
 export const quizSchema = z
   .object({
+    itemKey: key.optional(),
     prompt: text,
     target: line.default(''),
     options: z.array(z.string().max(3000)).length(4),
@@ -100,6 +102,7 @@ export function materialOf(lesson: Lesson) {
   } = lesson;
   return {
     key,
+    ...(lesson.project ? { project: lesson.project } : {}),
     week,
     minutes,
     objective,
@@ -139,22 +142,61 @@ export type Issue = {
   detail?: string;
 };
 const simple = (s: string) => s.trim().normalize('NFC');
+function scoringRule(q: Quiz) {
+  return JSON.stringify([
+    simple(q.prompt),
+    q.options.map(simple),
+    q.correctOptionIndex,
+  ]);
+}
+
+// A v1.3 draft has no keys. Only an exact, unambiguous scoring rule may
+// recover the live key. A changed or ambiguous item requires explicit review.
+export function recoverItemKeys(
+  doc: CourseDocument,
+  live: Map<string, Lesson>,
+) {
+  for (const lesson of doc.lessons) {
+    const old = live.get(lesson.key)?.questions;
+    if (!old?.length) continue;
+    const used = new Set(lesson.questions.map((q) => q.itemKey));
+    for (const q of lesson.questions) {
+      if (q.itemKey) continue;
+      const rule = scoringRule(q);
+      const matches = old.filter((prior) => scoringRule(prior) === rule);
+      if (
+        matches.length === 1 &&
+        !used.has(matches[0].itemKey) &&
+        lesson.questions.filter((item) => scoringRule(item) === rule).length ===
+          1
+      )
+        q.itemKey = matches[0].itemKey;
+    }
+  }
+  return doc;
+}
+
 export function newAssessment(a: Lesson, b: Lesson) {
-  const core = (l: Lesson) =>
-    l.questions.map((q) => [
-      simple(q.prompt),
-      q.options.map(simple),
-      q.correctOptionIndex,
-    ]);
+  const scores = (l: Lesson) =>
+    l.questions.map((q) => JSON.stringify([q.itemKey, scoringRule(q)])).sort();
   return (
-    a.type !== b.type || JSON.stringify(core(a)) !== JSON.stringify(core(b))
+    a.type !== b.type || JSON.stringify(scores(a)) !== JSON.stringify(scores(b))
   );
 }
 export function sameQuiz(a: Lesson, b: Lesson) {
-  const quiz = (v: Lesson) =>
-    v.questions.map((q) => ({ ...q, reviewed: true }));
+  const display = (l: Lesson) =>
+    l.questions.map((q) => [
+      q.itemKey,
+      scoringRule(q),
+      q.target.trim(),
+      q.difficulty,
+      q.hint,
+      q.explanation,
+      q.feedback,
+    ]);
   return (
-    a.type === b.type && JSON.stringify(quiz(a)) === JSON.stringify(quiz(b))
+    a.type === b.type &&
+    JSON.stringify(display(a)) === JSON.stringify(display(b))
   );
 }
 
@@ -190,6 +232,7 @@ export function inspect(
   if (!lessons.length) issue('empty');
   const unique = new Set<string>();
   const prompts = new Set<string>();
+  const itemKeys = new Set<string>();
   for (const lesson of lessons) {
     const { key: k, title, questions, week } = lesson;
     if (unique.has(k)) issue('key', k);
@@ -226,6 +269,11 @@ export function inspect(
         lesson.rubric.reduce((s, row) => s + row.points, 0) !== 100)
     )
       issue('rubric', k);
+    if (
+      lesson.project &&
+      (k !== 'orders.deliver' || !lesson.rubric.length || !lesson.task.trim())
+    )
+      issue('project', k);
     if (new Set(lesson.requires).size !== lesson.requires.length)
       issue('duplicateEdge', k);
     for (const parent of lesson.requires) {
@@ -249,6 +297,10 @@ export function inspect(
     if (before && newAssessment(lesson, before) && lesson.mastery === 'unset')
       issue('mastery', k);
     questions.forEach((q, i) => {
+      if (q.itemKey) {
+        if (itemKeys.has(q.itemKey)) issue('itemKey', k, i);
+        itemKeys.add(q.itemKey);
+      }
       if (!q.prompt.trim()) issue('prompt', k, i);
       if (strict && !q.target.trim()) issue('target', k, i);
       const p = simple(q.prompt);

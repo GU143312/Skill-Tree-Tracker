@@ -62,9 +62,13 @@ export default function CourseDashboard({
   const [designer, setDesigner] = useState<{
     id: string;
     key?: string;
-    prompt?: string;
+    item?: import('../features/design/types').ItemTarget;
   }>();
-  function design(id: string, key?: string, prompt?: string) {
+  function design(
+    id: string,
+    key?: string,
+    item?: import('../features/design/types').ItemTarget,
+  ) {
     previous.current = {
       y: window.scrollY,
       focus:
@@ -72,7 +76,7 @@ export default function CourseDashboard({
           ? document.activeElement
           : null,
     };
-    setDesigner({ id, key, prompt });
+    setDesigner({ id, key, item });
     window.scrollTo({ top: 0 });
   }
   const [workspace, setWorkspace] = useState<Selection>();
@@ -202,7 +206,7 @@ export default function CourseDashboard({
             title={courses.find((c) => c.id === designer.id)?.title ?? ''}
             userId={user.userId}
             focusKey={designer.key}
-            focusPrompt={designer.prompt}
+            focusItem={designer.item}
             onExit={() => {
               setDesigner(undefined);
               setReload((v) => v + 1);

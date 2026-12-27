@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import type { ErrorRequestHandler } from 'express';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
@@ -26,8 +27,32 @@ function getHocuspocusConnectionHandler(
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  app.useBodyParser('json', { limit: '3mb' });
   app.enableCors();
+  const maxBytes = 3 * 1024 * 1024;
+  app.useBodyParser('json', { limit: maxBytes });
+  const explainLimit: ErrorRequestHandler = (
+    error: unknown,
+    _req,
+    res,
+    next,
+  ) => {
+    if (
+      typeof error === 'object' &&
+      error &&
+      'type' in error &&
+      error.type === 'entity.too.large'
+    ) {
+      res.status(413).json({
+        statusCode: 413,
+        maxBytes,
+        message:
+          '请求超过 3 MiB，请先导出备份，再缩短示例或拆分课程。 · The request exceeds 3 MiB. Export a backup, then shorten examples or split the course.',
+      });
+      return;
+    }
+    next(error);
+  };
+  app.use(explainLimit);
 
   const port = Number(process.env.PORT) || 3001;
   const host = process.env.HOST?.trim() || '127.0.0.1';

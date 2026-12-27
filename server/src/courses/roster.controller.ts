@@ -16,6 +16,7 @@ import {
   groupInput,
   enrollmentInput,
   assignmentInput,
+  rosterNameInput,
 } from './course-input';
 
 @Controller('courses/:courseId')
@@ -54,6 +55,15 @@ export class RosterController {
     @Body() body: unknown,
   ) {
     return this.roster.enroll(req.user!, c, parse(enrollmentInput, body));
+  }
+  @Patch('students/:studentId/name')
+  rename(
+    @Req() req: AuthenticatedRequest,
+    @Param('courseId') c: string,
+    @Param('studentId') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.roster.rename(req.user!, c, id, parse(rosterNameInput, body));
   }
   @Patch('students/:studentId/group')
   assign(

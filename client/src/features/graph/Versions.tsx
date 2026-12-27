@@ -18,6 +18,7 @@ const actions: Record<string, [string, string]> = {
   retire: ['退役', 'Retire'],
   lesson: ['标题或锁定', 'Title or lock'],
   quiz: ['题组', 'Assessment'],
+  feedback: ['反馈或题序', 'Feedback or question order'],
   material: ['教材或排期', 'Content or week'],
   layout: ['位置', 'Position'],
   links: ['先修关系', 'Prerequisites'],
@@ -54,6 +55,7 @@ export default function Versions({ http, path, busy, run, onRestore }: Props) {
   }, [http, path]);
   const previewRestore = (version: Snapshot) =>
     run(async () => {
+      setPreview(undefined);
       setPreview(undefined);
       const result = await http<Preview>(
         path + '/versions/' + version.id + '/preview',
@@ -145,7 +147,10 @@ export default function Versions({ http, path, busy, run, onRestore }: Props) {
               id="compare-restore"
               tabIndex={-1}
             >
-              <h4>{t('恢复前核对', 'Review restore')}</h4>
+              <h4>
+                {t('恢复前核对', 'Review restore')} · {version.name} · r
+                {version.revision}
+              </h4>
               {preview.changes.length === 0 && (
                 <small>
                   {t('结构和题组相同', 'Identical structure and assessments')}

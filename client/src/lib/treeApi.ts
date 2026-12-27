@@ -43,6 +43,7 @@ export type Graph = {
   ownerUserId: string;
 };
 export type Impact = {
+  lastPublishedLesson?: boolean;
   impactToken: string;
   mayHideStudyData: boolean;
   revision: number;

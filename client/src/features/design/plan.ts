@@ -1,6 +1,7 @@
 import type { CourseDocument, Unit, Quiz } from './types';
 
 export const blankQuiz = (): Quiz => ({
+  itemKey: crypto.randomUUID(),
   target: '',
   prompt: '',
   options: ['', '', '', ''],
@@ -101,8 +102,13 @@ export function copyUnit(doc: CourseDocument, original: Unit, title: string) {
     key: blankUnit(null).key,
     title: title.slice(0, 200),
     mastery: 'unset',
-    questions: original.questions.map((q) => ({ ...q, reviewed: false })),
+    questions: original.questions.map((q) => ({
+      ...q,
+      itemKey: crypto.randomUUID(),
+      reviewed: false,
+    })),
   };
+  delete duplicate.project;
   const lessons = [...doc.lessons];
   lessons.splice(
     lessons.findIndex((u) => u.key === original.key) + 1,
@@ -235,16 +241,48 @@ export function weekGroups(doc: CourseDocument) {
     };
   });
 }
+type ScoringField = 'added' | 'removed' | 'prompt' | 'choices' | 'answer';
+export function scoringDetails(before: Unit, next: Unit) {
+  const old = new Map(
+    before.questions.map((q, index) => [q.itemKey, { q, index }]),
+  );
+  const clean = (s: string) => s.trim().normalize('NFC');
+  const changes: { from?: number; to?: number; fields: ScoringField[] }[] = [];
+  next.questions.forEach((item, index) => {
+    const prior = item.itemKey ? old.get(item.itemKey) : undefined;
+    if (!prior) {
+      changes.push({ to: index + 1, fields: ['added'] });
+      return;
+    }
+    const fields: ScoringField[] = [];
+    if (clean(item.prompt) !== clean(prior.q.prompt)) fields.push('prompt');
+    if (!same(item.options.map(clean), prior.q.options.map(clean)))
+      fields.push('choices');
+    if (item.correctOptionIndex !== prior.q.correctOptionIndex)
+      fields.push('answer');
+    if (fields.length)
+      changes.push({ from: prior.index + 1, to: index + 1, fields });
+    old.delete(item.itemKey);
+  });
+  for (const { index } of old.values())
+    changes.push({ from: index + 1, fields: ['removed'] });
+  return changes;
+}
 export function changedQuiz(before: Unit | undefined, unit: Unit) {
   if (!before) return false;
   const clean = (s: string) => s.trim().normalize('NFC');
   const quiz = (l: Unit) =>
     JSON.stringify(
-      l.questions.map((q) => [
-        clean(q.prompt),
-        q.options.map(clean),
-        q.correctOptionIndex,
-      ]),
+      l.questions
+        .map((q) =>
+          JSON.stringify([
+            q.itemKey,
+            clean(q.prompt),
+            q.options.map(clean),
+            q.correctOptionIndex,
+          ]),
+        )
+        .sort(),
     );
   return before.type !== unit.type || quiz(before) !== quiz(unit);
 }
@@ -289,22 +327,33 @@ export function differences(a: CourseDocument, b: CourseDocument) {
       continue;
     }
     compare(title, 'order', i + 1, j + 1);
-    for (const k of Object.keys(next) as (keyof Unit)[]) {
+    for (const k of new Set([
+      ...Object.keys(old),
+      ...Object.keys(next),
+    ] as (keyof Unit)[])) {
       if (k === 'questions') {
-        for (
-          let n = 0;
-          n < Math.max(old.questions.length, next.questions.length);
-          n++
-        ) {
-          const left = old.questions[n],
-            right = next.questions[n];
-          const q = title + ' · Q' + (n + 1);
+        const index = (items: Quiz[]) =>
+          new Map(items.map((q, i) => [q.itemKey ?? '#' + i, { q, i }]));
+        const a = index(old.questions),
+          b = index(next.questions);
+        for (const id of new Set([...a.keys(), ...b.keys()])) {
+          const left = a.get(id),
+            right = b.get(id);
+          const label = title + ' · Q' + ((right ?? left)!.i + 1);
           if (!left || !right) {
-            compare(q, 'prompt', left?.prompt ?? null, right?.prompt ?? null);
+            compare(
+              label,
+              'prompt',
+              left?.q.prompt ?? null,
+              right?.q.prompt ?? null,
+            );
             continue;
           }
-          for (const field of Object.keys(right) as (keyof Quiz)[])
-            compare(q, field, left[field], right[field]);
+          compare(label, 'order', left.i + 1, right.i + 1);
+          for (const field of Object.keys(right.q) as (keyof Quiz)[]) {
+            if (field !== 'itemKey')
+              compare(label, field, left.q[field], right.q[field]);
+          }
         }
       } else compare(title, k, old[k], next[k]);
     }

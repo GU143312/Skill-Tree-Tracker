@@ -18,6 +18,7 @@ import {
   completeNode,
   eligibleGraph,
   graphAccess,
+  type GraphAccess,
   learnerInclude,
   learningStates,
   lockGraph,
@@ -36,6 +37,10 @@ import {
   captureGraph,
   graphImpact,
   restoreGraph,
+  restoreTarget,
+  restoreImpact,
+  lastPublishedLesson,
+  requireLesson,
   describeRestore,
   touchStudyImpact,
   verifyImpact,
@@ -171,7 +176,10 @@ export class TreeService {
   private async write<T>(
     user: AuthUser,
     treeId: string,
-    work: (tx: Prisma.TransactionClient, tree: Tree) => Promise<T>,
+    work: (
+      tx: Prisma.TransactionClient,
+      tree: Tree & GraphAccess,
+    ) => Promise<T>,
     expectedRevision?: number,
     kind: 'content' | 'layout' | 'restore' | 'checkpoint' = 'content',
   ) {
@@ -287,6 +295,7 @@ export class TreeService {
         }
         return tx.node.update({
           where: { id: nodeId },
+          omit: { quizPresentation: true },
           data: {
             ...(input.title ? { title: input.title } : {}),
             ...(input.patch.manualLocked !== undefined
@@ -385,6 +394,10 @@ export class TreeService {
             'Refresh the impact before removing a lesson.',
           );
         verifyImpact(impact, impactToken, tree.revision);
+        if (await lastPublishedLesson(tx, tree, nodeId))
+          throw new ConflictException(
+            '不能删除公开课的最后一节课。请先添加替代课节或撤回发布。 · Add a replacement lesson or unpublish the course first.',
+          );
         await captureGraph(
           tx,
           treeId,
@@ -449,6 +462,15 @@ export class TreeService {
         if (!canEdit(user, tree)) throw new ForbiddenException();
         return {
           ...(await graphImpact(tx, treeId, nodeId)),
+          ...(nodeId
+            ? {
+                lastPublishedLesson: await lastPublishedLesson(
+                  tx,
+                  tree,
+                  nodeId,
+                ),
+              }
+            : {}),
           revision: tree.revision,
         };
       },
@@ -494,19 +516,16 @@ export class TreeService {
       async (tx) => {
         const tree = await this.access(tx, user, treeId);
         if (user.userId !== tree.ownerUserId) throw new ForbiddenException();
+        const target = await restoreTarget(tx, tree, snapshotId);
         const changes = await describeRestore(
           tx,
           treeId,
-          snapshotId,
-          tree.treeType === 'official' && !!tree.course?.studio,
+          target,
           tree.syllabus,
         );
         return {
           changes,
-          impact: {
-            ...(await graphImpact(tx, treeId)),
-            revision: tree.revision,
-          },
+          impact: await restoreImpact(tx, treeId, snapshotId, tree.revision),
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -526,12 +545,17 @@ export class TreeService {
       treeId,
       async (tx, tree) => {
         if (user.userId !== tree.ownerUserId) throw new ForbiddenException();
-        const target = await tx.treeSnapshot.findFirst({
-          where: { treeId, id: snapshotId },
-          select: { id: true },
-        });
-        if (!target) throw new NotFoundException('Saved version not found.');
-        verifyImpact(await graphImpact(tx, treeId), impactToken, tree.revision);
+        const target = await restoreTarget(tx, tree, snapshotId);
+        const confirmed = await restoreImpact(
+          tx,
+          treeId,
+          snapshotId,
+          tree.revision,
+        );
+        if (!impactToken || confirmed.impactToken !== impactToken)
+          throw new ConflictException(
+            '目标版本或学习记录已变化。请重新预览目标版本。 · Preview this version again before restoring.',
+          );
         await captureGraph(
           tx,
           treeId,
@@ -541,14 +565,12 @@ export class TreeService {
           false,
           tree.syllabus,
         );
-        const course =
-          tree.treeType === 'official' && tree.courseId
-            ? await tx.course.findUnique({
-                where: { id: tree.courseId },
-                select: { studio: true },
-              })
-            : null;
-        await restoreGraph(tx, treeId, snapshotId, !!course?.studio);
+        await restoreGraph(
+          tx,
+          treeId,
+          target,
+          tree.treeType === 'official' && !!tree.course?.studio,
+        );
       },
       expectedRevision,
       'restore',
@@ -613,6 +635,7 @@ export class TreeService {
               })
             : [];
         const layout = layoutDraft(draft, existing);
+        if (mode === 'replace') requireLesson(tree, layout.nodes.length);
         if (mode === 'replace')
           verifyImpact(
             await graphImpact(tx, treeId),

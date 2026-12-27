@@ -50,7 +50,14 @@ localHttp(async ({ db, api }) => {
   const group = before.nodes[3];
   const [q] = before.questions;
   assert.equal(q.nodeId, group.id);
-  assert.equal(q.incorrect, 4);
+  const corrections = (item) => [
+    item.incorrect,
+    item.correctedIds.length,
+    item.awaitingIds.length,
+  ];
+  assert.deepEqual(corrections(q), [4, 2, 2]);
+  assert.equal(new Set([...q.correctedIds, ...q.awaitingIds]).size, 4);
+  assert.equal(new Set(before.students.map((s) => s.code)).size, 8);
   const week = await api(analytics + '?week=3', teacher);
   assert.deepEqual(
     week.nodes.map((n) => n.id),
@@ -69,6 +76,12 @@ localHttp(async ({ db, api }) => {
   const after = await get();
   assert.deepEqual(statistics(after), [8, 7, 2, 38, 22, 31, 2]);
   assert.equal(after.nodes[3].unresolved, 1);
+  assert.deepEqual(corrections(after.questions[0]), [4, 3, 1]);
+  const returned = q.awaitingIds.filter((id) =>
+    after.questions[0].correctedIds.includes(id),
+  );
+  assert.equal(returned.length, 1);
+  console.log('PASS · first misses / corrected / awaiting: 4/2/2 -> 4/3/1.');
   assert.deepEqual(after.questions[0].firstChoices, q.firstChoices);
   await api(route + '/practice', student, {
     ...request,
@@ -109,10 +122,61 @@ localHttp(async ({ db, api }) => {
     'PASS · classroom totals, all six lessons, week and edition, correction and practice.',
   );
   await finishKit(api, teacher, student);
-}).catch((err) => {
-  console.error(err.message);
-  process.exitCode = 1;
-});
+  const { seedProjects } = require('../dist/prisma/seed-projects');
+  assert.equal(
+    await db.$transaction(seedProjects),
+    false,
+    'Never replace a previously imported Python kit',
+  );
+})
+  .then(() =>
+    localHttp(async ({ db, api }) => {
+      const { seedBase } = require('../dist/prisma/seed');
+      const { seedProjects } = require('../dist/prisma/seed-projects');
+      await seedBase(db);
+      assert.equal(
+        await db.$transaction(seedProjects, { timeout: 30000 }),
+        true,
+      );
+      assert.equal(await db.$transaction(seedProjects), false);
+      const login = async (role) =>
+        (
+          await api('/auth/login', null, {
+            email: role + '@example.com',
+            password: role + '123',
+          })
+        ).accessToken;
+      const t = await login('teacher'),
+        s = await login('student');
+      const path = '/courses/sample-orders-brief';
+      const queue = await api(path + '/project/queue', t);
+      assert.deepEqual(
+        queue.items.map((row) => row.status),
+        ['pending', 'revise'],
+      );
+      assert.equal(new Set(queue.items.map((row) => row.person.code)).size, 2);
+      const history = await api(
+        path + '/project/submissions/' + queue.items[0].id,
+        t,
+      );
+      assert.deepEqual(
+        history.versions.map((v) => v.totalCents),
+        [115000, 108000],
+      );
+      const mine = await api(path + '/project/mine', s);
+      assert.equal(mine.versions.length, 1);
+      assert.equal(mine.versions[0].review.outcome, 'revise');
+      const grade = (await api(path + '/analytics', t)).summary;
+      assert.deepEqual([grade.completed, grade.attempts], [2, 48]);
+      console.log(
+        'PASS project demo · no overwrite, two learners, two same names, three submissions, one pending and one returned.',
+      );
+    }),
+  )
+  .catch((err) => {
+    console.error(err.message);
+    process.exitCode = 1;
+  });
 
 // Import a real project independently of the hand-counted class above.
 async function finishKit(api, teacher, student) {

@@ -34,6 +34,9 @@ export interface AssessmentQuestion {
 }
 
 export interface AssessmentGenerationResult {
+  batchState?: 'pending' | 'published';
+  requestedCount?: number;
+  actualCount?: number;
   nodeId: string;
   questions: AssessmentQuestion[];
   generationMode: AssessmentGenerationMode;

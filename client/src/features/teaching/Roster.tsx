@@ -87,7 +87,7 @@ export default function Roster({
   const rows = report.roster.filter(
     (m) =>
       (!filter || (m.groupId ?? 'ungrouped') === filter) &&
-      [m.displayName, m.email]
+      [m.displayName, m.email, m.code]
         .join(' ')
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -273,7 +273,43 @@ export default function Roster({
               <div className="roster-row person" key={m.studentUserId}>
                 <div className="fill">
                   <b>{m.displayName}</b>
-                  <small>{m.email}</small>
+                  <small>
+                    {m.code} · {m.email}
+                  </small>
+                  <details key={m.rosterName ?? ''}>
+                    <summary>{t('课程内姓名', 'Name in this course')}</summary>
+                    <form
+                      className="stack compact"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const name = String(
+                          new FormData(e.currentTarget).get('name') ?? '',
+                        );
+                        run(async () => {
+                          await http(url + '/name', 'PATCH', {
+                            name,
+                            expected: m.rosterName,
+                          });
+                        });
+                      }}
+                    >
+                      <label>
+                        {t(
+                          '留空使用账号名称',
+                          'Leave blank for the account name',
+                        )}
+                        <input
+                          name="name"
+                          disabled={busy}
+                          maxLength={80}
+                          defaultValue={m.rosterName ?? ''}
+                        />
+                      </label>
+                      <button type="submit" disabled={busy}>
+                        {t('保存姓名', 'Save name')}
+                      </button>
+                    </form>
+                  </details>
                 </div>
                 <select
                   aria-label={t('调整班级', 'Move class') + ' ' + m.displayName}

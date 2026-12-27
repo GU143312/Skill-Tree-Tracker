@@ -1,3 +1,4 @@
+import { presentation, withFeedback } from '../design/presentation';
 import {
   BadRequestException,
   Injectable,
@@ -8,6 +9,7 @@ import { z } from 'zod';
 import { CourseService } from '../courses/course.service';
 import type { AuthUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma.service';
+import { learnerCode } from '../courses/learner-code';
 import { computeMetrics, type Observation } from './metrics';
 import { asMetadata } from '../tree/graph-state';
 
@@ -20,6 +22,7 @@ const checkpoint = z.object({
       id: z.string(),
       title: z.string(),
       quizVersion: z.number().int(),
+      quizPresentation: z.unknown().optional(),
       metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     }),
   ),
@@ -47,10 +50,14 @@ export class TeachingService {
           : undefined;
     if (week != null && (!Number.isInteger(week) || week < 1 || week > 52))
       throw new BadRequestException('Select a valid teaching week.');
-    const course = await this.courses.getOwnedCourseOrThrow(user, courseId);
-    const treeId = course.officialTreeId;
     return this.prisma.$transaction(
       async (tx) => {
+        const course = await this.courses.getOwnedCourseOrThrow(
+          user,
+          courseId,
+          tx,
+        );
+        const treeId = course.officialTreeId;
         const groups = await tx.courseGroup.findMany({
           where: { courseId },
           select: {
@@ -77,6 +84,7 @@ export class TeachingService {
           orderBy: { student: { displayName: 'asc' } },
           select: {
             studentUserId: true,
+            rosterName: true,
             groupId: true,
             canEditOfficialTree: true,
             student: { select: { displayName: true, email: true } },
@@ -85,6 +93,8 @@ export class TeachingService {
         const roster = members.map(({ student, ...row }) => ({
           ...row,
           ...student,
+          displayName: row.rosterName ?? student.displayName,
+          code: learnerCode(courseId, row.studentUserId),
         }));
         // Editions used before automatic checkpoints may have no surviving graph.
         // Offer their exact scored lesson as a report, never as a restorable course.
@@ -126,6 +136,7 @@ export class TeachingService {
           title: string;
           quizVersion: number;
           metadata?: unknown;
+          quizPresentation?: unknown;
         }[] = single
           ? [single]
           : saved
@@ -136,6 +147,7 @@ export class TeachingService {
                   id: true,
                   title: true,
                   quizVersion: true,
+                  quizPresentation: true,
                   metadata: true,
                   manualLocked: true,
                 },
@@ -191,6 +203,7 @@ export class TeachingService {
           select: {
             id: true,
             nodeId: true,
+            itemKey: true,
             version: true,
             prompt: true,
             options: true,
@@ -200,8 +213,12 @@ export class TeachingService {
           },
           orderBy: [{ createdAt: 'asc' }, { batchIndex: 'asc' }, { id: 'asc' }],
         });
+        const displays = new Map(
+          raw.map((n) => [n.id, presentation(n.quizPresentation)]),
+        );
         const questions = rows
           .filter((q) => q.version === edition.get(q.nodeId))
+          .map((q) => withFeedback(q, displays.get(q.nodeId) ?? null))
           .map(({ choiceFeedback, learningTarget, ...q }) => ({
             ...q,
             target: learningTarget ?? '',
@@ -245,6 +262,11 @@ export class TeachingService {
           : [];
         return {
           generatedAt: new Date(),
+          courseTitle: course.title,
+          courseRevision: snapshotId
+            ? (versions.find((v) => v.id === snapshotId)?.revision ?? null)
+            : course.officialTree.revision,
+          rosterBasis: 'current' as const,
           timeZone: course.timeZone,
           weeks,
           week: weekFilter ?? '',
@@ -266,6 +288,7 @@ export class TeachingService {
             completions.map(({ user, ...c }) => ({ ...c, ...user })),
             groupId,
             week,
+            courseId,
           ),
         };
       },

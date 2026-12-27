@@ -213,7 +213,7 @@ export class TreeController {
     @Param('nodeId') nodeId: string,
     @Body()
     body: NodePatch,
-  ): Promise<Node> {
+  ): Promise<Omit<Node, 'quizPresentation'>> {
     return this.treeService.updateNode(req.user!, treeId, nodeId, body);
   }
 }

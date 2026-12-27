@@ -161,7 +161,7 @@ describe('Graph lifecycle and retained evidence (PostgreSQL)', () => {
       f.base + '/versions/' + version.id + '/restore',
       {
         expectedRevision: replaced.revision,
-        impactToken: (await f.preview()).impactToken,
+        impactToken: (await f.restorePreview(version)).impactToken,
       },
     );
     const restored = await f.graph();

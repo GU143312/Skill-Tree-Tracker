@@ -1,3 +1,4 @@
+import { taskIdentity } from '../design/task';
 import {
   BadRequestException,
   ConflictException,
@@ -83,15 +84,18 @@ export async function selfCheck(
     select: { selfCheck: true, checkRevision: true },
   });
   const revision = current?.checkRevision ?? 0;
-  const signature = JSON.stringify([
-    material.task,
-    material.checks,
-    material.rubric,
-  ]);
+  const { signature, taskKey } = taskIdentity(material);
+  const version = { userId_nodeId_taskKey: { ...key, taskKey } };
   if (!input) {
+    const prior = current
+      ? await tx.lessonCheckVersion.findUnique({
+          where: version,
+          select: { response: true },
+        })
+      : null;
     const saved = ratings
       .extend({ signature: z.string() })
-      .safeParse(current?.selfCheck);
+      .safeParse(prior?.response ?? current?.selfCheck);
     const ok =
       saved.success &&
       saved.data.signature === signature &&
@@ -115,6 +119,11 @@ export async function selfCheck(
     where,
     create: { ...key, selfCheck, checkRevision: 1, hasVisit: false },
     update: { selfCheck, checkRevision: { increment: 1 } },
+  });
+  await tx.lessonCheckVersion.upsert({
+    where: version,
+    create: { ...key, taskKey, response: selfCheck },
+    update: { response: selfCheck },
   });
   await touchStudyImpact(tx, [nodeId]);
   return { checked, scores, revision: revision + 1 };

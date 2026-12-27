@@ -45,6 +45,14 @@ Authorization: Bearer {{login.response.body.accessToken}}
 GET {{base}}/trees/tree-web-dev-official/versions
 Authorization: Bearer {{login.response.body.accessToken}}
 
+### Current first-choice and correction cohorts after npm run db:classroom
+GET {{base}}/courses/sample-python/analytics
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Latest pending sales briefs after npm run db:projects
+GET {{base}}/courses/sample-orders-brief/project/queue?status=pending&edition=current
+Authorization: Bearer {{login.response.body.accessToken}}
+
 ### Student demo session
 # @name learner
 POST {{base}}/auth/login
@@ -69,4 +77,8 @@ Authorization: Bearer {{learner.response.body.accessToken}}
 
 ### Questions for the first lesson
 GET {{base}}/nodes/demo-0/assessments
+Authorization: Bearer {{learner.response.body.accessToken}}
+
+### This student's own private drafts, submitted work and feedback after npm run db:projects
+GET {{base}}/courses/sample-orders-brief/project/mine
 Authorization: Bearer {{learner.response.body.accessToken}}

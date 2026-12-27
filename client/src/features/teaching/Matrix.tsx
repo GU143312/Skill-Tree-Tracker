@@ -32,7 +32,9 @@ function RosterBreakdown({
               : '';
         return (
           <div key={p.id} className="matrix-person">
-            <span>{p.displayName}</span>
+            <span>
+              {p.displayName} <small>{p.code}</small>
+            </span>
             {reason && <small className="badge">{reason}</small>}
             {!!deps.length && !reason && (
               <small>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '../lib/api';
 import { failure, httpClient } from '../lib/http';
 import { useI18n, useText } from '../lib/i18n';
 import type { AuthUser } from '../types/app';
@@ -35,6 +36,8 @@ function ChoiceNotes({ question: q }: { question: Question }) {
 
 type Props = {
   studio?: boolean;
+  // The graph replaces this object on a fresh read (focus, reconnect or another window).
+  learnerSync?: object;
   apiBaseUrl: string;
   authToken: string;
   currentUser: AuthUser;
@@ -61,6 +64,7 @@ export default function AssessmentPanel(props: Props) {
 
 function Questions({
   studio,
+  learnerSync,
   apiBaseUrl,
   authToken,
   currentUser,
@@ -99,6 +103,7 @@ function Questions({
   const [fallback, setFallback] = useState(1);
   const [keep, setKeep] = useState(false);
   const request = useRef(0);
+  const submissions = useRef(new Map<string, { choice: number; id: string }>());
   const retry = useRef<{ payload: string; id: string } | null>(null);
   const active = questions.filter((q) => !q.pending && q.status === 'approved');
   if (focusQuestion)
@@ -123,6 +128,20 @@ function Questions({
         const result = await http<Question[]>(path, 'GET', undefined, signal);
         if (!signal?.aborted && request.current === seq) {
           setQuestions(result);
+          setSelected((prev) =>
+            Object.fromEntries(
+              Object.entries(prev).filter(([id]) =>
+                result.some((q) => q.id === id && !q.passed),
+              ),
+            ),
+          );
+          setFeedback((prev) =>
+            Object.fromEntries(
+              Object.entries(prev).filter(([id, ok]) =>
+                result.some((q) => q.id === id && (!q.passed || ok)),
+              ),
+            ),
+          );
           setEditing((previous) =>
             previous &&
             result.some(
@@ -144,7 +163,13 @@ function Questions({
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [load, node.pendingVersion, node.questionCount, node.reviewedCount]);
+  }, [
+    load,
+    learnerSync,
+    node.pendingVersion,
+    node.questionCount,
+    node.reviewedCount,
+  ]);
   const run = async (work: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -153,6 +178,10 @@ function Questions({
     try {
       await work();
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        retry.current = null;
+        await load();
+      }
       setError(failure(e));
     } finally {
       setBusy(false);
@@ -174,6 +203,8 @@ function Questions({
       const result = await http<{
         questions: Question[];
         generationMode: string;
+        requestedCount?: number;
+        batchState?: 'pending' | 'published';
       }>(
         path + (active.length ? '/regenerate' : '/generate'),
         'POST',
@@ -189,18 +220,27 @@ function Questions({
         }),
       );
       ++request.current;
-      setQuestions([
-        ...result.questions.map((q) => ({ ...q, pending: true })),
-        ...active,
-      ]);
-      setMessage(
-        result.generationMode === 'ai'
-          ? t('草稿已就绪。', 'Draft ready.')
-          : t(
-              `本地模板提供 ${result.questions.length} 道不同的示例题，备用题数设置为 ${fallback}。请逐题审核。`,
-              `Local templates supplied ${result.questions.length} distinct examples for a fallback count of ${fallback}. Review each one.`,
-            ),
-      );
+      const actual = result.questions.length;
+      const requested = result.requestedCount ?? count;
+      if (result.batchState === 'published') {
+        await load();
+        setMessage(
+          t('这批题已发布。', 'This batch has already been published.'),
+        );
+      } else {
+        setQuestions([...result.questions, ...active]);
+        setMessage(
+          result.generationMode === 'ai'
+            ? t(
+                `已生成 ${actual} 道题，请逐题审核。`,
+                `Generated ${actual} items. Review each one.`,
+              )
+            : t(
+                `计划 ${requested} 道，本地模板提供 ${actual} 道不同的示例题（备用设置 ${fallback} 道）。请逐题审核。`,
+                `Requested ${requested}. Local templates supplied ${actual} distinct examples (fallback setting ${fallback}). Review each one.`,
+              ),
+        );
+      }
       await afterWrite(true);
     });
   }
@@ -323,10 +363,24 @@ function Questions({
       return;
     }
     void run(async () => {
+      // A lost receipt is ambiguous. Keep the same ID until an acknowledgement
+      // or a deliberate change of choice, independently for each question.
+      const prior = submissions.current.get(q.id);
+      if (!teacher && prior?.choice !== choice)
+        submissions.current.set(q.id, { choice, id: crypto.randomUUID() });
       const result = await http<Answer>(path + '/answer', 'POST', {
         questionId: q.id,
         selectedOptionIndex: choice,
+        requestId: submissions.current.get(q.id)?.id,
+      }).catch(async (e: unknown) => {
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+          submissions.current.delete(q.id);
+          if (e.status === 400) await load();
+        }
+        throw e;
       });
+      submissions.current.delete(q.id);
+      ++request.current; // Disregard reads that started before this answer was saved.
       setFeedback((v) => ({ ...v, [q.id]: result.isCorrect }));
       if (!teacher && !result.isCorrect)
         setQuestions((list) =>
@@ -353,8 +407,8 @@ function Questions({
             t('回答正确，已掌握本节内容。', 'Correct. Lesson mastered.'),
           );
         }
-        await onChanged?.(false);
       }
+      if (!teacher) await onChanged?.(false);
     });
   }
   function card(q: Question, i: number, draft: boolean) {
@@ -423,7 +477,10 @@ function Questions({
               disabled={draft || busy || done || q.needsReview}
               name={q.id}
               checked={selected[q.id] === index}
-              onChange={() => setSelected((v) => ({ ...v, [q.id]: index }))}
+              onChange={() => {
+                submissions.current.delete(q.id);
+                setSelected((v) => ({ ...v, [q.id]: index }));
+              }}
             />
             <span style={{ whiteSpace: 'pre-wrap' }}>{option}</span>
             {teacher && q.correctOptionIndex === index && (

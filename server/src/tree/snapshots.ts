@@ -3,7 +3,9 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import { asMetadata } from './graph-state';
+import { asMetadata, type GraphAccess } from './graph-state';
+import { isDeepStrictEqual } from 'node:util';
+import { presentationSchema } from '../design/presentation';
 import { materialSchema } from '../design/document';
 import { answerChoices } from '../assessment/quiz-integrity';
 import { createHash } from 'node:crypto';
@@ -19,6 +21,7 @@ export const storedGraph = z.object({
       metadata: z.record(z.string(), z.unknown()).nullable(),
       manualLocked: z.boolean(),
       quizVersion: z.number().int(),
+      quizPresentation: presentationSchema.nullish(),
       pendingVersion: z.number().int().nullable().optional(),
       keepMastery: z.boolean().optional(),
     }),
@@ -46,6 +49,7 @@ export async function captureGraph(
       metadata: true,
       manualLocked: true,
       quizVersion: true,
+      quizPresentation: true,
       pendingVersion: true,
       keepMastery: true,
     },
@@ -87,20 +91,54 @@ export async function archiveGraph(
   });
 }
 
+export function publishedCourse(tree: GraphAccess) {
+  return tree.treeType === 'official' && tree.course?.status === 'published';
+}
+export async function lastPublishedLesson(
+  tx: Prisma.TransactionClient,
+  tree: GraphAccess,
+  nodeId: string,
+) {
+  return (
+    publishedCourse(tree) &&
+    !(await tx.node.findFirst({
+      where: { treeId: tree.id, archivedAt: null, id: { not: nodeId } },
+      select: { id: true },
+    }))
+  );
+}
+export function requireLesson(tree: GraphAccess, count: number) {
+  if (publishedCourse(tree) && count < 1)
+    throw new BadRequestException(
+      '公开课至少需要一节课。请先撤回发布，或选择有课节的版本。 · A published course needs a lesson. Unpublish first or choose a non-empty version.',
+    );
+}
+
+export async function restoreTarget(
+  tx: Prisma.TransactionClient,
+  tree: GraphAccess,
+  snapshotId: string,
+) {
+  const record = await tx.treeSnapshot.findFirst({
+    where: { id: snapshotId, treeId: tree.id },
+    select: { data: true },
+  });
+  if (!record) throw new NotFoundException('Saved version not found.');
+  const data = storedGraph.parse(record.data);
+  requireLesson(tree, data.nodes.length);
+  if (tree.treeType === 'official' && tree.course?.studio)
+    await checkRestorable(tx, tree.id, data);
+  return data;
+}
+
 // Snapshot data is server-generated. Reuse the original node and question IDs
 // so all attempts remain attached to their original quiz, even after a rollback.
 export async function restoreGraph(
   tx: Prisma.TransactionClient,
   treeId: string,
-  snapshotId: string,
+  data: Saved,
   staged = false,
 ) {
-  const snapshot = await tx.treeSnapshot.findFirst({
-    where: { id: snapshotId, treeId },
-  });
-  if (!snapshot) throw new NotFoundException('Saved version not found.');
-  const data = storedGraph.parse(snapshot.data);
-  if (staged) await checkRestorable(tx, treeId, data);
   await archiveGraph(tx, treeId);
   await tx.tree.update({
     where: { id: treeId },
@@ -129,6 +167,7 @@ export async function restoreGraph(
         archivedAt: null,
         manualLocked: node.manualLocked,
         quizVersion: node.quizVersion,
+        quizPresentation: node.quizPresentation ?? Prisma.DbNull,
         pendingVersion: resume ? node.pendingVersion : null,
         keepMastery: resume && !!node.keepMastery,
         editRevision: { increment: 1 },
@@ -214,23 +253,16 @@ async function checkRestorable(
 export async function describeRestore(
   tx: Prisma.TransactionClient,
   treeId: string,
-  id: string,
-  staged: boolean,
+  target: Saved,
   syllabus: Prisma.JsonValue,
 ) {
-  const record = await tx.treeSnapshot.findFirst({
-    where: { id, treeId },
-    select: { data: true },
-  });
-  if (!record) throw new NotFoundException('Saved version not found.');
-  const target = storedGraph.parse(record.data);
-  if (staged) await checkRestorable(tx, treeId, target);
   const live = await tx.node.findMany({
     where: { treeId, archivedAt: null },
     select: {
       title: true,
       id: true,
       quizVersion: true,
+      quizPresentation: true,
       metadata: true,
       manualLocked: true,
     },
@@ -261,6 +293,10 @@ export async function describeRestore(
       if (n.title !== old.title || old.manualLocked !== n.manualLocked)
         kinds.push('lesson');
       if (n.quizVersion !== old.quizVersion) kinds.push('quiz');
+      else if (
+        !isDeepStrictEqual(old.quizPresentation, n.quizPresentation ?? null)
+      )
+        kinds.push('feedback');
       const { position: before, ...oldContent } = asMetadata(old.metadata);
       const { position: after, ...newContent } = n.metadata ?? {};
       if (JSON.stringify(oldContent) !== JSON.stringify(newContent))
@@ -334,6 +370,28 @@ export async function graphImpact(
     impactToken,
     mayHideStudyData: nodes > 0,
   };
+}
+
+// Confirmation belongs to one operation and snapshot, including an empty source tree.
+export async function restoreImpact(
+  tx: Prisma.TransactionClient,
+  treeId: string,
+  snapshotId: string,
+  revision: number,
+) {
+  const impact = await graphImpact(tx, treeId);
+  const impactToken = createHash('sha256')
+    .update(
+      JSON.stringify([
+        'restore',
+        treeId,
+        snapshotId,
+        revision,
+        impact.impactToken,
+      ]),
+    )
+    .digest('hex');
+  return { ...impact, revision, impactToken };
 }
 
 export function verifyImpact(

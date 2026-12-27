@@ -14,6 +14,7 @@ export type Kit = {
   minutes: number;
 };
 export type Material = {
+  project?: 'sales-brief';
   key: string;
   week: number | null;
   minutes: number;
@@ -29,6 +30,7 @@ export type Material = {
   type: 'self' | 'quiz';
 };
 export type Quiz = Required<QuestionInput> & {
+  itemKey?: string;
   target: string;
   feedback: string[];
   reviewed: boolean;
@@ -58,6 +60,7 @@ export type Issue = {
   detail?: string;
 };
 export type Design = {
+  sourceKey?: string | null;
   draftId: string | null;
   revision: number;
   baseRevision: number;
@@ -65,6 +68,7 @@ export type Design = {
   updatedAt: string | null;
   document: CourseDocument;
   live: CourseDocument;
+  quizVersions: Record<string, number>;
   inferred: { key: string; week: number }[];
   impact: Impact;
   issues: Issue[];
@@ -73,12 +77,16 @@ export type Design = {
     title: string;
     kinds: string[];
     completions: number;
+    inProgress: number;
+    unresolved: number;
+    retake: number;
   }[];
 };
+export type ItemTarget = { itemKey: string; version: number };
 export type OpenDesign = (
   courseId: string,
   key?: string,
-  prompt?: string,
+  item?: ItemTarget,
 ) => void;
 export const stamp = (d: Design) => ({
   draftId: d.draftId,

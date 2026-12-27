@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from 'pg';
@@ -12,6 +12,12 @@ describe('Legacy upgrade in an isolated PostgreSQL schema', () => {
     const versions = readdirSync(root)
       .filter((v) => /^\d+_/.test(v))
       .sort();
+    const signature = JSON.stringify([
+      '核对合计',
+      ['复算'],
+      [{ label: '完整性', points: 100 }],
+    ]);
+    const saved = { signature, checked: [true], scores: [87] };
     try {
       await client.query('CREATE SCHEMA ' + schema);
       await client.query('SET search_path TO ' + schema);
@@ -28,6 +34,13 @@ describe('Legacy upgrade in an isolated PostgreSQL schema', () => {
             (id, "treeId", revision, name, "createdBy", data)
             VALUES ('version', 'migration-test', 1, 'Before', 'teacher',
               '{"nodes":[{"id":"old1","title":"Known","quizVersion":1}],"edges":[]}')`);
+        }
+        if (version === '20261227110000_quiz_identity_and_checks') {
+          await client.query(
+            `INSERT INTO "LessonStudy" ("userId","nodeId","selfCheck","checkRevision","hasVisit")
+          VALUES ('learner','old1',$1::jsonb,2,false),('learner','old2',NULL,0,false),('learner','old3','{"checked":[false]}',1,false)`,
+            [JSON.stringify(saved)],
+          );
         }
         const sql = readFileSync(join(root, version, 'migration.sql'), 'utf8');
         if (version === '20261227053000_content_revision') {
@@ -53,6 +66,48 @@ describe('Legacy upgrade in an isolated PostgreSQL schema', () => {
         }
         await client.query(sql);
       }
+      expect(
+        (
+          await client.query(
+            'SELECT "taskKey", "nodeId", "response", "updatedAt" FROM "LessonCheckVersion"',
+          )
+        ).rows,
+      ).toEqual([
+        {
+          nodeId: 'old1',
+          taskKey: createHash('sha256').update(signature, 'utf8').digest('hex'),
+          response: saved,
+          updatedAt: null,
+        },
+      ]);
+      expect(
+        (
+          await client.query(
+            `SELECT "checkRevision","selfCheck","hasVisit" FROM "LessonStudy" WHERE "nodeId"='old1'`,
+          )
+        ).rows,
+      ).toEqual([{ checkRevision: 2, selfCheck: saved, hasVisit: false }]);
+      expect(
+        (
+          await client.query(
+            'SELECT count(DISTINCT "itemKey")::int AS n FROM "AssessmentQuestion"',
+          )
+        ).rows,
+      ).toEqual([{ n: 4 }]);
+      expect(
+        (
+          await client.query(
+            'SELECT id FROM "AssessmentAttempt" WHERE "requestId" IS NOT NULL OR receipt IS NOT NULL',
+          )
+        ).rowCount,
+      ).toBe(0);
+      expect(
+        (
+          await client.query(
+            `SELECT (SELECT count(*) FROM "ProjectDraft")+(SELECT count(*) FROM "ProjectSubmission")+(SELECT count(*) FROM "ProjectReview") AS n`,
+          )
+        ).rows,
+      ).toEqual([{ n: '0' }]);
       const completions = await client.query(
         'SELECT "nodeId","userId",version FROM "LearningCompletion"',
       );

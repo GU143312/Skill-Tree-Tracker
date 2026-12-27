@@ -92,6 +92,25 @@ export class RosterService {
       });
     });
   }
+  rename(
+    user: AuthUser,
+    courseId: string,
+    studentUserId: string,
+    input: { name: string; expected: string | null },
+  ) {
+    return this.edit(user, courseId, async (tx) => {
+      const rosterName = input.name || null;
+      const changed = await tx.courseStudentPermission.updateMany({
+        where: { courseId, studentUserId, rosterName: input.expected },
+        data: { rosterName },
+      });
+      if (!changed.count)
+        throw new ConflictException(
+          '课程名单已更新，请刷新。 · The roster changed. Please refresh.',
+        );
+      return { studentUserId, rosterName };
+    });
+  }
   assign(
     user: AuthUser,
     courseId: string,

@@ -4,8 +4,8 @@ import { useText } from '../../lib/i18n';
 type Change =
   | 'lesson'
   | 'questions'
-  | 'note'
-  | 'selfCheck'
+  | 'studyDraft'
+  | 'project'
   | 'outline'
   | 'schedule'
   | 'settings'

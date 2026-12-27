@@ -6,6 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { learnerCode } from './learner-code';
 import type { CourseUpdate } from './course-input';
 import { captureGraph } from '../tree/snapshots';
 import { inspect, materialSchema } from '../design/document';
@@ -50,12 +51,16 @@ export class CourseService {
     );
   }
 
-  async getOwnedCourseOrThrow(user: AuthUser, courseId: string) {
+  async getOwnedCourseOrThrow(
+    user: AuthUser,
+    courseId: string,
+    db: Pick<PrismaService, 'course'> = this.prisma,
+  ) {
     if (!this.isTeacher(user)) {
       throw new ForbiddenException('Only teachers can manage this course.');
     }
 
-    const course = await this.prisma.course.findUnique({
+    const course = await db.course.findUnique({
       where: { id: courseId },
       include: { officialTree: true },
     });
@@ -386,6 +391,18 @@ export class CourseService {
           where: { node },
           select: { id: true },
         })) ||
+        // Project work may be the first evidence in a lesson without prerequisites.
+        // Probe only for existence, including archived lessons and closed tasks.
+        (await tx.node.findFirst({
+          where: {
+            ...node,
+            OR: [
+              { projectDrafts: { some: {} } },
+              { submissions: { some: {} } },
+            ],
+          },
+          select: { id: true },
+        })) ||
         (await tx.studyGoal.findFirst({
           where: { treeId: { in: deletedTreeIds } },
           select: { userId: true },
@@ -544,10 +561,16 @@ export class CourseService {
         studentUserId: true,
         canEditOfficialTree: true,
         groupId: true,
+        rosterName: true,
         student: { select: { displayName: true, email: true } },
       },
     });
-    return rows.map(({ student, ...row }) => ({ ...row, ...student }));
+    return rows.map(({ student, ...row }) => ({
+      ...row,
+      ...student,
+      displayName: row.rosterName ?? student.displayName,
+      code: learnerCode(courseId, row.studentUserId),
+    }));
   }
 
   async setOfficialEditPermission(

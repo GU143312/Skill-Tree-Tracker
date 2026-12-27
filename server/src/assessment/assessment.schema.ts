@@ -117,6 +117,7 @@ export const manualBatchBodySchema = z
 
 export const answerBodySchema = z
   .object({
+    requestId: z.string().trim().min(1).max(100).optional(),
     questionId: z.string().trim().min(1),
     correctOptionIndex: z.number().int().min(0).max(3).optional(),
     selectedOptionIndex: z.number().int().min(0).max(3),

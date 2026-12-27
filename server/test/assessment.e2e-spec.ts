@@ -332,6 +332,7 @@ describe('Assessment editions and individual progress (PostgreSQL)', () => {
     expect((await f.answer(f.alice, n, first[1])).nodeStatus).toBe('mastered');
   });
   it('resumes unfinished reviews on restore but does not re-open an already published draft', async () => {
+    await f.add('Course introduction');
     const n = await f.add('Saved review');
     await f.manual(n);
     const draft = await generate(n, { count: 2, keepMastery: true });
@@ -343,7 +344,7 @@ describe('Assessment editions and individual progress (PostgreSQL)', () => {
     const restore = async () =>
       f.api(f.teacher, 'post', f.base + '/versions/' + snap.id + '/restore', {
         expectedRevision: (await f.graph()).revision,
-        impactToken: (await f.preview()).impactToken,
+        impactToken: (await f.restorePreview(snap)).impactToken,
       });
     await restore();
     const review = await f.api<AssessmentQuestion[]>(

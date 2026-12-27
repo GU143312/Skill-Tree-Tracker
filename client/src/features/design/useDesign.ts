@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { failure, type Http } from '../../lib/http';
 import { useText } from '../../lib/i18n';
 import { useUnsaved } from '../graph/changes';
+import { draftRequest } from './draftSize';
 import { same } from './plan';
 import { stamp, type CourseDocument, type Design } from './types';
 
@@ -58,6 +59,10 @@ export function useDesign(
   const editing = useRef<{ field?: string; at: number }>({ at: 0 });
   const lock = useRef(false);
   const dirty = !!server && !!doc && !same(server.document, doc);
+  const request = useMemo(
+    () => (doc && server ? draftRequest(doc, server, conflict) : undefined),
+    [doc, server, conflict],
+  );
   useUnsaved('design', dirty || busy);
   const accept = useCallback(
     (data: Design, local?: CourseDocument) => {
@@ -174,13 +179,10 @@ export function useDesign(
     }
   }
   async function save(after?: () => void, rebase?: Design) {
-    if (!doc || !server || (!rebase && conflict)) return;
+    if (!doc || !server || !request || request.tooLarge || rebase !== conflict)
+      return;
     await execute(async () => {
-      const data = await http<Design>(url, 'PATCH', {
-        ...stamp(rebase ?? server),
-        document: doc,
-        ...(rebase ? { rebase: true } : {}),
-      });
+      const data = await http<Design>(url, 'PATCH', request.body);
       // A slower response must never overwrite the next keystroke.
       const local = current.current !== doc ? current.current : undefined;
       accept(data, local);
@@ -188,7 +190,7 @@ export function useDesign(
     });
   }
   useEffect(() => {
-    if (!dirty || busy || conflict || error) return;
+    if (!dirty || busy || conflict || error || request?.tooLarge) return;
     const timer = window.setTimeout(() => void save(), 2000);
     return () => clearTimeout(timer);
   });
@@ -249,6 +251,7 @@ export function useDesign(
     busy,
     error,
     dirty,
+    size: request,
     conflict,
     recovered,
     persistent,

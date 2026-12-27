@@ -1,9 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return */
 
-import { Test, TestingModule } from '@nestjs/testing';
+import { fixture } from './fixture';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma.service';
 
 describe('Skill Tree Workflow (E2E)', () => {
@@ -13,38 +12,26 @@ describe('Skill Tree Workflow (E2E)', () => {
   let teacherToken: string;
   let studentUserId: string;
 
-  const courseId = 'course-web-dev';
-  const officialTreeId = 'tree-web-dev-official';
+  let courseId: string;
+  let officialTreeId: string;
 
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
-
-    prisma = app.get<PrismaService>(PrismaService);
-
-    const loginRes = await request(app.getHttpServer())
-      .post('/auth/login')
-      .send({ email: 'student@example.com', password: 'student123' });
-    if (loginRes.status !== 200 && loginRes.status !== 201) {
-      throw new Error(`Student login failed: ${JSON.stringify(loginRes.body)}`);
-    }
-    studentToken = loginRes.body.accessToken;
-    studentUserId = loginRes.body.user.userId;
-
-    const tLoginRes = await request(app.getHttpServer())
-      .post('/auth/login')
-      .send({ email: 'teacher@example.com', password: 'teacher123' });
-    if (tLoginRes.status !== 200 && tLoginRes.status !== 201) {
-      throw new Error(
-        `Teacher login failed: ${JSON.stringify(tLoginRes.body)}`,
-      );
-    }
-    teacherToken = tLoginRes.body.accessToken;
-  });
+    const f = await fixture();
+    app = f.app;
+    prisma = f.prisma;
+    studentToken = f.alice.accessToken;
+    studentUserId = f.alice.user.userId;
+    teacherToken = f.teacher.accessToken;
+    const course = await f.course('draft');
+    courseId = course.id;
+    officialTreeId = course.officialTreeId;
+    await f.api(f.teacher, 'post', '/trees/' + officialTreeId + '/nodes', {
+      title: 'First lesson',
+    });
+    await f.api(f.teacher, 'patch', '/courses/' + courseId + '/status', {
+      status: 'published',
+    });
+  }, 20000);
 
   describe('Scenario: Student Personalization (UR-3 & FR-2)', () => {
     let personalTreeId: string;
@@ -87,7 +74,6 @@ describe('Skill Tree Workflow (E2E)', () => {
 
   describe('Scenario: DAG Integrity & Cycle Detection (NFR-2)', () => {
     it('Should block creating a circular dependency at the API level', async () => {
-      // The seeded course can be using staged editing after an upgrade.
       // Exercise direct graph validation on a fresh, editable tree.
       const create = async (path: string, data: Record<string, string>) => {
         const res = await request(app.getHttpServer())

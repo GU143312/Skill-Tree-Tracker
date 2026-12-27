@@ -56,6 +56,8 @@ jobs:
         run: npm run db:seed && npm run db:seed
       - name: Verify repeatable classroom seed
         run: npm run db:classroom -- --zh && npm run db:classroom -- --zh
+      - name: Verify repeatable project sample
+        run: npm run db:projects -- --zh && npm run db:projects -- --zh
       - run: npm run lint
       - run: npm test
       - run: npm run test:e2e

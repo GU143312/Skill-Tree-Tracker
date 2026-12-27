@@ -4,6 +4,7 @@ import { useI18n, useText } from '../../lib/i18n';
 import { Empty, Search, Pages } from '../dashboard/Controls';
 import { type Report, accuracy, percent } from './types';
 import { downloadGrades } from './csv';
+import { downloadArchive } from './archive';
 import Matrix from './Matrix';
 import QuestionChart from './QuestionChart';
 import '../learning/charts.css';
@@ -14,7 +15,7 @@ type Props = {
   questions: boolean;
   courseId: string;
   visit: (id: string) => void;
-  revise: (key: string, prompt?: string) => void;
+  revise: (key: string, item?: import('../design/types').ItemTarget) => void;
   busy: boolean;
 };
 export default function Analytics({
@@ -39,7 +40,10 @@ export default function Analytics({
   const records = report.students.filter(
     (p) =>
       (!onlyPending || p.unresolvedIds.length) &&
-      p.displayName.toLowerCase().includes(search.trim().toLowerCase()),
+      [p.displayName, p.code]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
   );
   const index = Math.min(page, Math.max(0, Math.ceil(records.length / 12) - 1));
   const current = !report.snapshotId;
@@ -99,6 +103,10 @@ export default function Analytics({
         </span>
         {report.generatedAt && (
           <small>
+            {t(
+              '按当前名单查看该题组记录。调班会改变历史版本的分班统计。',
+              'Current roster applied to this question set. Transfers also change class totals in past editions.',
+            )}{' '}
             {t('更新于 ', 'Updated ')}
             {new Date(report.generatedAt).toLocaleString(language, {
               timeZone: report.timeZone,
@@ -106,6 +114,13 @@ export default function Analytics({
             · {report.timeZone}
           </small>
         )}
+        <button
+          disabled={busy}
+          onClick={() => downloadArchive(report, t, courseId)}
+        >
+          <Icon name="download" />
+          {t('结课留档', 'Archive report')} · HTML
+        </button>
       </div>
       {!questions && (
         <Matrix report={report} courseId={courseId} visit={visit} />
@@ -246,6 +261,7 @@ export default function Analytics({
                         >
                           {p.displayName}
                         </button>
+                        <small>{p.code}</small>
                         <small>
                           {groupNames.get(p.groupId ?? '') ??
                             t('未分班', 'Ungrouped')}
@@ -297,7 +313,7 @@ export default function Analytics({
             <div className="drilldown stack">
               <div className="actions spread">
                 <h3>
-                  {active.displayName} · {active.attempts}{' '}
+                  {active.displayName} · {active.code} · {active.attempts}{' '}
                   {t('次作答', 'attempts')}
                 </h3>
                 <button onClick={() => setStudent('')}>

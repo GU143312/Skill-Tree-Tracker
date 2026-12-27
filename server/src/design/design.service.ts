@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -24,6 +25,7 @@ import {
   inspect,
   materialSchema,
   newAssessment,
+  recoverItemKeys,
   type CourseDocument,
   type Issue,
   type Stamp,
@@ -32,7 +34,13 @@ import {
 } from './document';
 
 type Tx = Prisma.TransactionClient;
-type Context = { tx: Tx; tree: Tree; draft: CourseDesign | null; live: Live };
+type Context = {
+  sourceKey: string | null;
+  tx: Tx;
+  tree: Tree;
+  draft: CourseDesign | null;
+  live: Live;
+};
 function teacher(user: AuthUser) {
   if (user.role !== 'teacher')
     throw new ForbiddenException('Only teachers can design courses.');
@@ -49,9 +57,39 @@ function verifyStamp(ctx: Context, stamp: Stamp, rebase = false) {
       'The draft or live course changed. Compare versions before saving.',
     );
 }
-function validation(document: CourseDocument, live: Live) {
+function validation(
+  document: CourseDocument,
+  live: Live,
+  sourceKey: string | null,
+) {
   const issues = inspect(document, live.document);
+  const owners = new Map<string, string>();
+  for (const [key, node] of live.nodes)
+    for (const q of node.assessmentQuestions) owners.set(q.itemKey, key);
+  for (const lesson of document.lessons)
+    lesson.questions.forEach((q, i) => {
+      if (!q.itemKey && live.all.get(lesson.key)?.questions.length)
+        issues.push({
+          code: 'identity',
+          key: lesson.key,
+          question: i,
+          level: 'warning',
+        });
+      if (
+        q.itemKey &&
+        owners.has(q.itemKey) &&
+        owners.get(q.itemKey) !== lesson.key
+      )
+        issues.push({
+          code: 'itemKey',
+          key: lesson.key,
+          question: i,
+          level: 'error',
+        });
+    });
   for (const l of document.lessons) {
+    if (l.project && sourceKey !== 'python-orders')
+      issues.push({ code: 'project', key: l.key, level: 'error' });
     const old = live.all.get(l.key);
     if (
       old &&
@@ -67,8 +105,10 @@ function validation(document: CourseDocument, live: Live) {
 }
 async function result(ctx: Context) {
   const { tx, tree, live, draft } = ctx;
-  const document = draft ? documentSchema.parse(draft.data) : live.document;
-  const issues: Issue[] = validation(document, live);
+  const document = draft
+    ? recoverItemKeys(documentSchema.parse(draft.data), live.all)
+    : live.document;
+  const issues: Issue[] = validation(document, live, ctx.sourceKey);
   const changes = compare(document, live);
   const affected = changes.flatMap((c) => {
     const node = live.nodes.get(c.key);
@@ -85,7 +125,30 @@ async function result(ctx: Context) {
       })
     : [];
   const totals = new Map(completions.map((r) => [r.nodeId, r._count]));
+  // Aggregate over current scored editions. Private drafts and self-checks
+  // never enter the instructor's publication review.
+  const attempts = affected.length
+    ? await tx.$queryRaw<
+        { nodeId: string; inProgress: number; unresolved: number }[]
+      >`
+    WITH open AS (
+      SELECT a."nodeId",a."userId",a."questionId",bool_or(a."isCorrect") AS passed
+      FROM "AssessmentAttempt" a
+      JOIN "AssessmentQuestion" q ON q.id=a."questionId" AND q."nodeId"=a."nodeId"
+      JOIN "Node" n ON n.id=a."nodeId" AND q.version=n."quizVersion"
+      JOIN "User" u ON u.id=a."userId" AND u.role='student'
+      LEFT JOIN "LearningCompletion" c ON c."nodeId"=n.id AND c."userId"=u.id AND c.version=q.version
+      WHERE c."userId" IS NULL AND q.status='approved'
+        AND n.id IN (${Prisma.join(affected.map((n) => n.nodeId))})
+      GROUP BY a."nodeId",a."userId",a."questionId"
+    )
+    SELECT "nodeId",count(DISTINCT "userId")::int AS "inProgress",
+      (count(*) FILTER (WHERE NOT passed))::int AS unresolved FROM open GROUP BY "nodeId"
+  `
+    : [];
+  const underway = new Map(attempts.map((a) => [a.nodeId, a]));
   return {
+    sourceKey: ctx.sourceKey,
     draftId: draft?.id ?? null,
     revision: draft?.revision ?? 0,
     baseRevision: draft?.baseRevision ?? tree.contentRevision,
@@ -93,13 +156,30 @@ async function result(ctx: Context) {
     updatedAt: draft?.updatedAt ?? null,
     document,
     live: live.document,
+    quizVersions: Object.fromEntries(
+      live.document.lessons.map((l) => [
+        l.key,
+        live.nodes.get(l.key)!.quizVersion,
+      ]),
+    ),
     inferred: live.inferred,
     impact: { ...(await graphImpact(tx, tree.id)), revision: tree.revision },
     issues,
-    changes: changes.map((c) => ({
-      ...c,
-      completions: totals.get(live.nodes.get(c.key)?.id ?? '') ?? 0,
-    })),
+    changes: changes.map((c) => {
+      const id = live.nodes.get(c.key)?.id ?? '';
+      const completions = totals.get(id) ?? 0;
+      const { inProgress = 0, unresolved = 0 } = underway.get(id) ?? {};
+      const policy = document.lessons.find((l) => l.key === c.key)?.mastery;
+      return {
+        ...c,
+        completions,
+        inProgress,
+        unresolved,
+        retake: c.kinds.includes('quiz')
+          ? inProgress + (policy === 'retake' ? completions : 0)
+          : 0,
+      };
+    }),
   };
 }
 
@@ -163,7 +243,15 @@ export class DesignService {
           create: {
             authorUserId: author,
             baseRevision: tree.contentRevision,
-            data: document,
+            data: {
+              ...document,
+              lessons: document.lessons.map((l) => ({
+                ...l,
+                questions: l.questions.map((q) => {
+                  return { ...q, itemKey: randomUUID() };
+                }),
+              })),
+            },
           },
         },
       },
@@ -203,6 +291,11 @@ export class DesignService {
     return this.withCourse(user, id, true, (ctx) =>
       this.create(ctx.tx, user.userId, title, ctx.tree.description ?? '', {
         ...ctx.live.document,
+        lessons: ctx.live.document.lessons.map((lesson) => {
+          const duplicate = { ...lesson };
+          delete duplicate.project;
+          return duplicate;
+        }),
         syllabus: { ...ctx.live.document.syllabus, memo: '' },
       }),
     );
@@ -218,7 +311,7 @@ export class DesignService {
       async (tx) => {
         const ref = await tx.course.findUnique({
           where: { id },
-          select: { officialTreeId: true, ownerUserId: true },
+          select: { officialTreeId: true, ownerUserId: true, sourceKey: true },
         });
         if (!ref) throw new NotFoundException('Missing course.');
         if (ref.ownerUserId !== user.userId)
@@ -240,7 +333,7 @@ export class DesignService {
         if (draft && draft.authorUserId !== user.userId)
           throw new ForbiddenException();
         const live = await readLive(tx, tree);
-        return fn({ tx, tree, draft, live });
+        return fn({ tx, tree, draft, live, sourceKey: ref.sourceKey });
       },
       {
         isolationLevel: write
@@ -261,7 +354,7 @@ export class DesignService {
           '请先处理官方树的待审核题组。 · Resolve pending quizzes before starting a design.',
         );
       const data = {
-        data: input.document,
+        data: recoverItemKeys(input.document, ctx.live.all),
         baseRevision: ctx.tree.contentRevision,
       };
       if (!ctx.draft)
@@ -296,8 +389,11 @@ export class DesignService {
       const { tx, tree, draft, live } = ctx;
       if (!draft)
         throw new BadRequestException('Save the design before publishing.');
-      const document = documentSchema.parse(draft.data);
-      const issues = validation(document, live);
+      const document = recoverItemKeys(
+        documentSchema.parse(draft.data),
+        live.all,
+      );
+      const issues = validation(document, live, ctx.sourceKey);
       if (
         issues.some((i) => i.level === 'error') ||
         (!input.acceptWarnings && issues.length)

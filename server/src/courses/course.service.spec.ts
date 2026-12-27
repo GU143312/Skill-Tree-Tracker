@@ -266,6 +266,7 @@ describe('CourseService', () => {
       (callback: (tx: unknown) => unknown) =>
         callback({
           $executeRaw: jest.fn(),
+          node: { findFirst: jest.fn() },
           assessmentAttempt: { findFirst: jest.fn() },
           learningCompletion: { findFirst: jest.fn() },
           lessonStudy: { findFirst: jest.fn() },

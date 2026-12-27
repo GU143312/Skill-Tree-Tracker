@@ -47,6 +47,7 @@ export function gradeRows(report: Report, t: T): Cell[][] {
       t('最近作答或完成（UTC）', 'Last activity (UTC)'),
       t('继承掌握', 'Carried'),
       t('自主完成', 'Self-study'),
+      t('课程内学生代号', 'Learner code'),
       ...scopeHead(t),
     ],
     ...report.students.map((v) => [
@@ -65,12 +66,16 @@ export function gradeRows(report: Report, t: T): Cell[][] {
       v.lastAt ?? (v.completedIds.length ? t('时间未知', 'Time unknown') : ''),
       v.carriedIds?.length ?? 0,
       v.selfIds?.length ?? 0,
+      v.code,
       ...scope(report),
     ]),
   ];
 }
 function scopeHead(t: T) {
   return [
+    t('名单口径（当前名单）', 'Roster basis (current roster)'),
+    t('筛选班级', 'Class filter'),
+    t('课程修订', 'Course revision'),
     t('课程版本', 'Version'),
     t('周次筛选', 'Week filter'),
     t('时区', 'Time zone'),
@@ -79,6 +84,9 @@ function scopeHead(t: T) {
 }
 function scope(r: Report) {
   return [
+    r.rosterBasis,
+    r.groupId ?? 'all',
+    r.courseRevision ?? '',
     r.snapshotId ?? 'current',
     r.week || 'all',
     r.timeZone ?? '',
@@ -99,6 +107,7 @@ export function matrixRows(report: Report, t: T): Cell[][] {
       t('继承', 'Carried'),
       t('自学', 'Self-study'),
       t('掌握率', 'Rate'),
+      t('课节标识', 'Lesson key'),
       ...scopeHead(t),
     ],
     ...cells(report, t).flatMap((r) =>
@@ -114,6 +123,7 @@ export function matrixRows(report: Report, t: T): Cell[][] {
         c.carried.length,
         c.self.length,
         c.rate == null ? '—' : percent(c.done.length, c.total),
+        c.unit.key,
         ...scope(report),
       ]),
     ),
@@ -140,6 +150,11 @@ export function choiceRows(report: Report, t: T): Cell[][] {
       'D',
       t('正确选项', 'Correct'),
       t('并列高频错项', 'Top distractors'),
+      t('课节标识', 'Lesson key'),
+      t('题目标识', 'Question key'),
+      t('已订正人数', 'Corrected'),
+      t('仍待订正人数', 'Awaiting correction'),
+      t('订正率', 'Correction rate'),
       ...scopeHead(t),
     ],
     ...report.questions.map((q) => [
@@ -153,6 +168,11 @@ export function choiceRows(report: Report, t: T): Cell[][] {
       ...q.firstChoices,
       'ABCD'[q.correctOptionIndex] ?? '',
       q.commonMistakes.map((m) => 'ABCD'[m.index]).join(' / '),
+      report.nodes.find((n) => n.id === q.nodeId)?.key ?? '',
+      q.itemKey,
+      q.correctedIds.length,
+      q.awaitingIds.length,
+      percent(q.correctedIds.length, q.incorrect),
       ...scope(report),
     ]),
   ];
