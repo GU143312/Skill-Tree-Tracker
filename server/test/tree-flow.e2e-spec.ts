@@ -87,18 +87,28 @@ describe('Skill Tree Workflow (E2E)', () => {
 
   describe('Scenario: DAG Integrity & Cycle Detection (NFR-2)', () => {
     it('Should block creating a circular dependency at the API level', async () => {
-      const nodesRes = await request(app.getHttpServer())
-        .get(`/trees/${officialTreeId}`)
-        .set('Authorization', `Bearer ${teacherToken}`)
-        .expect(200);
-      const nodeA = nodesRes.body.nodes.find(
-        (n: any) => n.title === 'React Basics',
-      ).id;
-      const nodeB = nodesRes.body.nodes.find(
-        (n: any) => n.title === 'React Hooks',
-      ).id;
+      // The seeded course can be using staged editing after an upgrade.
+      // Exercise direct graph validation on a fresh, editable tree.
+      const create = async (path: string, data: Record<string, string>) => {
+        const res = await request(app.getHttpServer())
+          .post(path)
+          .set('Authorization', `Bearer ${teacherToken}`)
+          .send(data)
+          .expect(201);
+        return res.body.id as string;
+      };
+      const treeId = await create('/trees', {
+        title: 'DAG test ' + Date.now(),
+      });
+      const base = '/trees/' + treeId;
+      const nodeA = await create(base + '/nodes', { title: 'React Basics' });
+      const nodeB = await create(base + '/nodes', { title: 'React Hooks' });
+      await create(base + '/edges', {
+        sourceNodeId: nodeA,
+        targetNodeId: nodeB,
+      });
       await request(app.getHttpServer())
-        .post(`/trees/${officialTreeId}/edges`)
+        .post(base + '/edges')
         .set('Authorization', `Bearer ${teacherToken}`)
         .send({ sourceNodeId: nodeB, targetNodeId: nodeA })
         .expect(400)

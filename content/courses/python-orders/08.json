@@ -1,0 +1,72 @@
+{
+  "key": "orders.compare-weeks",
+  "week": 3,
+  "minutes": 30,
+  "objective": "将订单归入连续的周一至周日，先排序再计算第二周减第一周的差额。",
+  "input": "从 valid-orders.csv 重新读入四列明细。日期按订单日历计算，不按文件每七行切分。",
+  "example": "import pandas as pd\nvalid = pd.read_csv('valid-orders.csv')\nday = pd.to_datetime(valid['order_date'])\nmonday = day - pd.to_timedelta(day.dt.weekday, unit='D')\nweekly = valid.groupby(monday)['amount_cents'].sum().sort_index()\nprint(weekly / 100)\nprint((weekly.iloc[1] - weekly.iloc[0]) / 100)",
+  "output": "周起始日为 2026-03-02 和 2026-03-09。依次为 660 元、490 元，变化为 −170 元。",
+  "task": "手工按 3 月 8 日与 9 日之间的边界切分，定位两天的订单号。比较按记录数切分和按日期切分的区别，写一句同时包含比较方向和单位的说明。",
+  "checks": [
+    "周日 O010 属于第一周，周一 O011 属于第二周。",
+    "两周合计与全部有效明细相符。",
+    "计算顺序为第二周减第一周。"
+  ],
+  "misconception": "有的日期没有订单，有的日期有多笔订单。连续七条记录不一定覆盖连续七天。",
+  "assets": [
+    "valid-orders.csv"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "08 · 按周比较",
+  "description": "以周一为起点，比较两个完整自然周的销售额。",
+  "requires": [
+    "orders.valid"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "本课按周一至周日统计。2026 年 3 月 8 日这张 160 元订单归在哪个区间？",
+      "options": [
+        "3 月 9–15 日",
+        "3 月 2–8 日",
+        "两周各记 80 元",
+        "周日不纳入统计"
+      ],
+      "correctOptionIndex": 1,
+      "difficulty": "easy",
+      "hint": "找到该日期所在星期的周一。",
+      "explanation": "3 月 8 日是周日，仍在 3 月 2 日开始的那一周。",
+      "feedback": [
+        "下周从 9 日才开始。",
+        "周日是第一周的最后一天。",
+        "按订单日期归属，不按金额摊派。",
+        "周末订单仍有效。"
+      ],
+      "reviewed": true,
+      "target": "按自然周归属订单"
+    },
+    {
+      "prompt": "已知第一周 660 元、第二周 490 元，按“本周减上周”定义，第二周的变化为多少？",
+      "options": [
+        "+170 元",
+        "1,150 元",
+        "−170 元",
+        "−490 元"
+      ],
+      "correctOptionIndex": 2,
+      "difficulty": "medium",
+      "hint": "把本周金额放在减号左侧。",
+      "explanation": "490 − 660 = −170，负号表示销售额减少。",
+      "feedback": [
+        "比较顺序颠倒。",
+        "这是两周总额。",
+        "差值的大小和方向都正确。",
+        "这是本周金额的相反数。"
+      ],
+      "reviewed": true,
+      "target": "解释周变化方向"
+    }
+  ]
+}

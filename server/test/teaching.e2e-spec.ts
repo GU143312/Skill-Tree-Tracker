@@ -71,7 +71,7 @@ describe('Classroom management and verifiable reporting', () => {
     );
     await f.api(f.bob, 'get', f.base, undefined, 403);
     expect(await ids()).not.toContain(f.c.id);
-    await f.api(f.teacher, 'delete', f.base + '/nodes/' + a.id);
+    await f.retire(a);
   });
 
   it('keeps a roster scoped to the owner and course, and preserves membership on group removal', async () => {

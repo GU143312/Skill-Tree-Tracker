@@ -1,0 +1,72 @@
+{
+  "key": "orders.scope",
+  "week": 1,
+  "minutes": 20,
+  "objective": "将业务问题写成日期边界、金额单位、订单粒度与排除规则。会区分缺失与真实的零。",
+  "input": "先看 guide.md 的三道入门自检。练习以人民币元为单位，订单日期为本地自然日，范围为 2026-03-02 至 03-15，含首尾两天。先用三笔小样手算，再运行代码。",
+  "example": "sample = [('O001', 120, 'paid'), ('O004', 250, 'refunded'),\n          ('O006', 0, 'paid')]\npaid = [row for row in sample if row[2] == 'paid']\nprint(len(paid), sum(row[1] for row in paid))",
+  "output": "2 120。两个订单有资格进入统计。零元单贡献了数量，但没有增加销售额。",
+  "task": "把规则写进 report.md。约定按订单号去重，同号不同内容暂缓统计，只留 paid 且金额已知的订单，缺失地区归入 Unknown。画一行例子说明每种排除原因。保留原文件，后续练习只写新文件。",
+  "checks": [
+    "回答了“哪两周、按什么分组、单位是什么”。",
+    "解释了为什么 paid 的 0 元订单应保留。",
+    "定义了 refunded、cancelled 和金额缺失的处理方法。"
+  ],
+  "misconception": "记录数和订单数是不同的量。同一个订单号可能在导出文件里出现两次。",
+  "assets": [
+    "guide.md",
+    "report.md",
+    "orders.csv"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "01 · 明确销售问题",
+  "description": "为一份两周销售简报写出可核对的统计口径，先判断哪些订单应该被计入。",
+  "requires": [],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "按本课口径，哪一笔已在日期范围内的独立订单应计入有效订单数？",
+      "options": [
+        "金额已知的 refunded",
+        "金额为 0 的 paid",
+        "金额为空的 paid",
+        "金额已知的 cancelled"
+      ],
+      "correctOptionIndex": 1,
+      "difficulty": "easy",
+      "hint": "分别检查支付状态与金额是否已知。",
+      "explanation": "有效订单必须已支付且金额已知。0 是已知的数值。",
+      "feedback": [
+        "退款单不进入 paid 集合。",
+        "这笔记录同时满足两个条件。",
+        "空值无法证明金额是 0。",
+        "取消订单不算已支付。"
+      ],
+      "reviewed": true,
+      "target": "识别有效订单"
+    },
+    {
+      "prompt": "把含首尾两日的日期范围改写为左闭右开区间，哪种写法准确？",
+      "options": [
+        "3 月 2 日 ≤ 日期 < 3 月 15 日",
+        "3 月 2 日 < 日期 ≤ 3 月 15 日",
+        "3 月 1 日 ≤ 日期 < 3 月 16 日",
+        "3 月 2 日 ≤ 日期 < 3 月 16 日"
+      ],
+      "correctOptionIndex": 3,
+      "difficulty": "medium",
+      "hint": "用最后一天之后的第一个日期作为不包含的上界。",
+      "explanation": "包含 3 月 2 日和 15 日，因此从 2 日开始，到 16 日之前结束。",
+      "feedback": [
+        "漏了 15 日。",
+        "漏了 2 日。",
+        "额外包含了 1 日。",
+        "两个端点都符合要求。"
+      ],
+      "reviewed": true,
+      "target": "确定日期边界"
+    }
+  ]
+}

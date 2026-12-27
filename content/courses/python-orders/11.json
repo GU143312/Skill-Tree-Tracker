@@ -1,0 +1,74 @@
+{
+  "key": "orders.interpret",
+  "week": 4,
+  "minutes": 25,
+  "objective": "区分观察到的变化、变化比例与未经验证的原因。",
+  "input": "沿用第 08 节的 weekly。按时间排序后以第一周为基期。若基期金额为零，比例变化不定义。",
+  "example": "before, after = weekly.iloc[0], weekly.iloc[1]\ndelta = after - before\nrate = f'{delta/before:.1%}' if before != 0 else 'N/A'\nprint(f'Week 2 minus week 1: {delta/100:.2f} CNY ({rate})')",
+  "output": "Week 2 minus week 1: -170.00 CNY (-25.8%)。相对变化以第一周 660 元为分母。",
+  "task": "写三句简报。第一句带期间、基数和变化。第二句指出两周样本或未知地区的局限。第三句写一个需要补充数据才能回答的问题。用两种方式向同伴解释第一周金额为零时如何处理。",
+  "checks": [
+    "比例以 660 元为比较基数。",
+    "没有从两周数据推断长期趋势或原因。",
+    "提出一个可验证的后续问题。"
+  ],
+  "misconception": "短期下降既不能证明某个活动无效，也不能直接预测下个月走势。要判断原因，还需要额外证据。",
+  "assets": [
+    "valid-orders.csv",
+    "report.md"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "11 · 撰写结论",
+  "description": "用证据、局限和下一步问题构成一段简短的业务说明。",
+  "requires": [
+    "orders.compare-weeks",
+    "orders.reconcile"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "第一周为 660 元，第二周为 490 元。按第一周为基期，相对变化约是多少？",
+      "options": [
+        "下降 34.7%",
+        "下降 25.8%",
+        "下降 170%",
+        "上升 25.8%"
+      ],
+      "correctOptionIndex": 1,
+      "difficulty": "medium",
+      "hint": "先求第二周减第一周，再除以基期。",
+      "explanation": "(490 − 660) ÷ 660 ≈ −25.8%。",
+      "feedback": [
+        "这是误用第二周作分母。",
+        "基数、符号与取整都正确。",
+        "差额的单位是元。",
+        "符号反了。"
+      ],
+      "reviewed": true,
+      "target": "确定变化率的基期"
+    },
+    {
+      "prompt": "以下哪句最符合这批数据能支持的证据范围？",
+      "options": [
+        "销售将连续三个月下降",
+        "促销失败造成了下降",
+        "两周内第二周比第一周少 170 元，原因仍待核实",
+        "Unknown 全部是 West 的订单"
+      ],
+      "correctOptionIndex": 2,
+      "difficulty": "hard",
+      "hint": "检查每个主张能否从日期、地区、金额与状态直接得到。",
+      "explanation": "两周合计支持短期差额，无法证明因果关系或预测以后的数据。",
+      "feedback": [
+        "覆盖期只有两周。",
+        "没有促销或对照信息。",
+        "陈述了可复核的变化并保留未知。",
+        "缺失地区不能擅自归入 West。"
+      ],
+      "reviewed": true,
+      "target": "把观察与推断分开"
+    }
+  ]
+}

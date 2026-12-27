@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
+import type { OpenDesign } from '../design/types';
+const KitLibrary = lazy(() => import('../design/KitLibrary'));
 import { useText } from '../../lib/i18n';
 import type { CourseSummary } from '../../types/app';
 import { type Http, failure } from '../../lib/http';
@@ -13,6 +15,7 @@ type Props = {
   refresh: () => Promise<void>;
   open: OpenTree;
   manage: (id: string) => void;
+  design: OpenDesign;
 };
 
 export default function TeacherHome({
@@ -21,9 +24,11 @@ export default function TeacherHome({
   refresh,
   open,
   manage,
+  design,
 }: Props) {
   const t = useText();
   const [creating, setCreating] = useState(false);
+  const [library, setLibrary] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(0);
@@ -55,6 +60,14 @@ export default function TeacherHome({
   }
   function status(c: CourseSummary, next: string) {
     if (next === c.status) return;
+    if (
+      next === 'published' &&
+      c.studio &&
+      (!c.officialTree._count?.nodes || c.hasDraft)
+    ) {
+      design(c.id);
+      return;
+    }
     if (
       c.status === 'published' &&
       !window.confirm(
@@ -90,23 +103,43 @@ export default function TeacherHome({
             )}
           </p>
         </div>
-        <button
-          className="primary"
-          onClick={() => {
-            setCreating((v) => !v);
-            setError('');
-          }}
-        >
-          <Icon name={creating ? 'close' : 'plus'} />
-          {creating ? t('关闭', 'Close') : t('新建课程', 'New course')}
-        </button>
+        <div className="actions">
+          <button
+            aria-expanded={library}
+            onClick={() => {
+              setLibrary(!library);
+              setCreating(false);
+            }}
+          >
+            <Icon name="book" />
+            {t('课程包', 'Course kits')}
+          </button>
+          <button
+            className="primary"
+            onClick={() => {
+              setCreating((v) => !v);
+              setLibrary(false);
+              setError('');
+            }}
+          >
+            <Icon name={creating ? 'close' : 'plus'} />
+            {creating ? t('关闭', 'Close') : t('新建课程', 'New course')}
+          </button>
+        </div>
       </div>
       {error && (
         <p className="alert" role="alert">
           {error}
         </p>
       )}
-      {creating ? (
+      {library ? (
+        <KitLibrary
+          http={http}
+          design={design}
+          courses={courses}
+          refresh={refresh}
+        />
+      ) : creating ? (
         <div className="panel stack">
           <h2>{t('创建课程', 'Create a course')}</h2>
           <CourseForm
@@ -114,13 +147,13 @@ export default function TeacherHome({
             cancel={() => setCreating(false)}
             save={(data) =>
               run(async () => {
-                const course = await http<CourseSummary>(
-                  '/courses',
-                  'POST',
-                  data,
-                );
+                const course = await http<CourseSummary>('/courses', 'POST', {
+                  ...data,
+                  studio: true,
+                });
                 setCreating(false);
-                open(course);
+                await refresh();
+                design(course.id);
               })
             }
           />
@@ -211,6 +244,11 @@ export default function TeacherHome({
                 </div>
                 <div className="fill">
                   <h3>{c.title}</h3>
+                  {c.hasDraft && (
+                    <small>
+                      {t('含设计草稿，仅教师可见', 'Private design draft')}
+                    </small>
+                  )}
                   <small>
                     {c.audience === 'enrolled'
                       ? t('仅名单可见', 'Enrolled students')
@@ -231,7 +269,16 @@ export default function TeacherHome({
                   </span>
                 </div>
                 <div className="actions course-actions">
-                  <button className="primary" onClick={() => open(c)}>
+                  <button
+                    className={c.studio ? 'primary' : ''}
+                    onClick={() => design(c.id)}
+                  >
+                    {t('课程设计', 'Design course')}
+                  </button>
+                  <button
+                    className={!c.studio ? 'primary' : ''}
+                    onClick={() => open(c)}
+                  >
                     {t('进入官方树', 'Open Official Tree')}
                     <Icon name="arrow" />
                   </button>

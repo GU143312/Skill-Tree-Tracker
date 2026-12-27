@@ -31,6 +31,9 @@ function harness() {
     node: { findUnique: jest.fn().mockResolvedValue(node), update: jest.fn() },
     tree: { update: jest.fn() },
     assessmentAttempt: { deleteMany: jest.fn() },
+    learningCompletion: {
+      aggregate: jest.fn().mockResolvedValue({ _max: { version: null } }),
+    },
     assessmentQuestion: {
       aggregate: jest.fn().mockResolvedValue({ _max: { version: 3 } }),
       findMany: jest.fn().mockResolvedValue([]),

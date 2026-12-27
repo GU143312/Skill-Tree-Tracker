@@ -1,0 +1,74 @@
+{
+  "key": "orders.valid",
+  "week": 2,
+  "minutes": 35,
+  "objective": "用可重跑的过滤规则得到 13 笔有效订单，以整数分计算金额，区分严格大于和大于等于。",
+  "input": "使用第 04 节的 orders。原始金额只有非负值、两位小数或空白。先筛状态、时间和非空金额，再用十进制定点数换算为分。保留地区空值。",
+  "example": "from decimal import Decimal\ndates = pd.to_datetime(orders['order_date'], format='%Y-%m-%d')\nperiod = (dates >= '2026-03-02') & (dates < '2026-03-16')\neligible = period & orders['status'].eq('paid') & orders['amount'].notna()\nvalid = orders.loc[eligible, ['order_id', 'order_date', 'region', 'amount']].copy()\nvalid['amount_cents'] = valid.pop('amount').map(lambda v: int(Decimal(v)*100))\nprint(len(valid), (valid['amount_cents'] > 10000).sum())\nvalid.to_csv('my-valid.csv', index=False)",
+  "output": "13 5。O003 恰为 100 元，不满足严格大于 100。导出 my-valid.csv，保留四列，不额外写入行号。",
+  "task": "独立核对 17 笔去重订单的去向。将 my-valid.csv 与本节提供的 valid-orders.csv 按订单号比较，记录总金额、100 元边界和 0 元订单是否保留。后续先用自己的文件重跑，再用参考文件排错。",
+  "checks": [
+    "17 笔去重订单分成 2 笔退款、1 笔取消、1 笔空金额和 13 笔有效订单。",
+    "严格大于 100 元的有 5 笔。",
+    "金额以整数分保存，销售总额为 115000 分。"
+  ],
+  "misconception": "100 元在分列中是 10000。比较时应同时核对单位和边界，不要把文本金额按字典顺序比较。",
+  "assets": [
+    "orders.csv",
+    "valid-orders.csv"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "06 · 定义有效订单",
+  "description": "合并两条清洗分支，创建后续分组与绘图共用的明细表。",
+  "requires": [
+    "orders.deduplicate",
+    "orders.missing"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "17 笔不同订单中有 2 笔退款、1 笔取消、1 笔 paid 但金额未知，四者互不重叠。还剩多少笔有效订单？",
+      "options": [
+        "12",
+        "14",
+        "16",
+        "13"
+      ],
+      "correctOptionIndex": 3,
+      "difficulty": "easy",
+      "hint": "只各扣一次，不要再扣除真实零值。",
+      "explanation": "17 − 2 − 1 − 1 = 13。缺地区的 O009 仍应保留。",
+      "feedback": [
+        "多排除了一笔有效单。",
+        "漏掉一项排除规则。",
+        "只扣除了一笔。",
+        "四笔被排除，剩下十三笔。"
+      ],
+      "reviewed": true,
+      "target": "合并互斥的排除规则"
+    },
+    {
+      "prompt": "在 amount_cents 列筛选严格超过 100 元的订单，应选择哪个判断？",
+      "options": [
+        "> 10000",
+        ">= 10000",
+        "> 100",
+        ">= 100"
+      ],
+      "correctOptionIndex": 0,
+      "difficulty": "medium",
+      "hint": "先把阈值换成分，再考虑恰好等于 100 元时的结果。",
+      "explanation": "100 元等于 10000 分。严格大于得到 5 笔，大于等于会多出 O003。",
+      "feedback": [
+        "单位和边界都正确。",
+        "多计了刚好 100 元的订单。",
+        "阈值只有 1 元。",
+        "阈值和边界都不符合要求。"
+      ],
+      "reviewed": true,
+      "target": "应用金额单位与阈值"
+    }
+  ]
+}

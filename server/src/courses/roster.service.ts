@@ -26,7 +26,7 @@ export class RosterService {
     return this.prisma.$transaction(async (tx) => {
       await lockGraph(tx, course.officialTreeId);
       const result = await work(tx);
-      await bumpGraph(tx, course.officialTreeId);
+      await bumpGraph(tx, course.officialTreeId, false);
       return result;
     });
   }

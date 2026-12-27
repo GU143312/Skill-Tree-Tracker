@@ -1,8 +1,17 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { asMetadata } from './graph-state';
+import { materialSchema } from '../design/document';
+import { answerChoices } from '../assessment/quiz-integrity';
+import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
-const storedGraph = z.object({
+export const storedGraph = z.object({
+  syllabus: z.record(z.string(), z.unknown()).nullable().optional(),
   nodes: z.array(
     z.object({
       id: z.string(),
@@ -25,9 +34,12 @@ export async function captureGraph(
   creator: string,
   name: string,
   revision: number,
+  reuse = false,
+  syllabus?: Prisma.JsonValue,
 ) {
   const nodes = await tx.node.findMany({
     where: { treeId, archivedAt: null },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true,
       title: true,
@@ -40,15 +52,25 @@ export async function captureGraph(
   });
   const edges = await tx.edge.findMany({
     where: { treeId },
+    orderBy: [{ sourceNodeId: 'asc' }, { targetNodeId: 'asc' }],
     select: { sourceNodeId: true, targetNodeId: true },
   });
+  const data = { nodes, edges, ...(syllabus ? { syllabus } : {}) };
+  if (reuse) {
+    const same = await tx.treeSnapshot.findFirst({
+      where: { treeId, data: { equals: data } },
+      select: { id: true, name: true, revision: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (same) return same;
+  }
   return tx.treeSnapshot.create({
     data: {
       treeId,
       createdBy: creator,
       name,
       revision,
-      data: { nodes, edges },
+      data,
     },
     select: { id: true, name: true, revision: true, createdAt: true },
   });
@@ -71,13 +93,21 @@ export async function restoreGraph(
   tx: Prisma.TransactionClient,
   treeId: string,
   snapshotId: string,
+  staged = false,
 ) {
   const snapshot = await tx.treeSnapshot.findFirst({
     where: { id: snapshotId, treeId },
   });
   if (!snapshot) throw new NotFoundException('Saved version not found.');
   const data = storedGraph.parse(snapshot.data);
+  if (staged) await checkRestorable(tx, treeId, data);
   await archiveGraph(tx, treeId);
+  await tx.tree.update({
+    where: { id: treeId },
+    data: {
+      syllabus: (data.syllabus as Prisma.InputJsonObject) ?? Prisma.DbNull,
+    },
+  });
   // Never re-open a fully approved historical edition as a draft. An unfinished
   // review can be resumed after deleting a node or replacing the graph.
   const pending = data.nodes.filter((n) => n.pendingVersion != null);
@@ -90,7 +120,7 @@ export async function restoreGraph(
     : [];
   const open = new Set(drafts.map((q) => q.nodeId + ':' + q.version));
   for (const node of data.nodes) {
-    const resume = open.has(node.id + ':' + node.pendingVersion);
+    const resume = !staged && open.has(node.id + ':' + node.pendingVersion);
     await tx.node.update({
       where: { id: node.id, treeId },
       data: {
@@ -112,17 +142,209 @@ export async function restoreGraph(
     });
 }
 
+// Called under the graph lock for changes a teacher should reconsider before
+// retiring a lesson. Read-only visits intentionally do not invalidate a preview.
+type Saved = z.infer<typeof storedGraph>;
+async function checkRestorable(
+  tx: Prisma.TransactionClient,
+  treeId: string,
+  data: Saved,
+) {
+  const invalid = () =>
+    new BadRequestException(
+      '该快照不符合发布要求，请选择有效的课程版本。 · Choose a valid non-empty course version.',
+    );
+  if (!data.nodes.length) throw invalid();
+  const questions = await tx.assessmentQuestion.findMany({
+    where: {
+      node: { treeId },
+      status: 'approved',
+      OR: data.nodes.map((n) => ({ nodeId: n.id, version: n.quizVersion })),
+    },
+    select: { nodeId: true, correctOptionIndex: true, options: true },
+  });
+  const quizNodes = new Set(questions.map((q) => q.nodeId));
+  const refs = new Map(data.nodes.map((n) => [n.id, n]));
+  const keys = new Set<string>();
+  for (const n of data.nodes) {
+    if (!n.title.trim()) throw invalid();
+    if (n.metadata?.lesson) {
+      const m = materialSchema.safeParse(n.metadata.lesson);
+      if (
+        !m.success ||
+        keys.has(m.data.key) ||
+        (m.data.type === 'quiz') !== quizNodes.has(n.id)
+      )
+        throw invalid();
+      keys.add(m.data.key);
+    }
+  }
+  for (const q of questions)
+    if (
+      !answerChoices.safeParse(q.options).success ||
+      q.correctOptionIndex < 0 ||
+      q.correctOptionIndex > 3
+    )
+      throw invalid();
+  const parents = new Map<string, string[]>();
+  for (const e of data.edges) {
+    const a = refs.get(e.sourceNodeId),
+      b = refs.get(e.targetNodeId);
+    if (!a || !b) throw invalid();
+    const from = a.metadata?.week,
+      to = b.metadata?.week;
+    if (typeof from === 'number' && typeof to === 'number' && from > to)
+      throw invalid();
+    const prior = parents.get(b.id) ?? [];
+    if (prior.includes(a.id)) throw invalid();
+    parents.set(b.id, [...prior, a.id]);
+  }
+  const seen = new Set<string>(),
+    stack = new Set<string>();
+  function visit(k: string) {
+    if (stack.has(k)) throw invalid();
+    if (seen.has(k)) return;
+    stack.add(k);
+    for (const parent of parents.get(k) ?? []) visit(parent);
+    stack.delete(k);
+    seen.add(k);
+  }
+  for (const id of refs.keys()) visit(id);
+}
+export async function describeRestore(
+  tx: Prisma.TransactionClient,
+  treeId: string,
+  id: string,
+  staged: boolean,
+  syllabus: Prisma.JsonValue,
+) {
+  const record = await tx.treeSnapshot.findFirst({
+    where: { id, treeId },
+    select: { data: true },
+  });
+  if (!record) throw new NotFoundException('Saved version not found.');
+  const target = storedGraph.parse(record.data);
+  if (staged) await checkRestorable(tx, treeId, target);
+  const live = await tx.node.findMany({
+    where: { treeId, archivedAt: null },
+    select: {
+      title: true,
+      id: true,
+      quizVersion: true,
+      metadata: true,
+      manualLocked: true,
+    },
+  });
+  const links = await tx.edge.findMany({
+    where: { treeId },
+    select: { sourceNodeId: true, targetNodeId: true },
+  });
+  const edges = (list: Saved['edges'], nodeId: string) =>
+    list
+      .filter((e) => e.targetNodeId === nodeId)
+      .map((e) => e.sourceNodeId)
+      .sort()
+      .join('|');
+  const current = new Map(live.map((n) => [n.id, n]));
+  const changes: {
+    title: string;
+    kinds: string[];
+    from?: number;
+    to?: number;
+  }[] = [];
+  for (const n of target.nodes) {
+    const old = current.get(n.id);
+    current.delete(n.id);
+    const kinds: string[] = [];
+    if (!old) kinds.push('reactivate');
+    else {
+      if (n.title !== old.title || old.manualLocked !== n.manualLocked)
+        kinds.push('lesson');
+      if (n.quizVersion !== old.quizVersion) kinds.push('quiz');
+      const { position: before, ...oldContent } = asMetadata(old.metadata);
+      const { position: after, ...newContent } = n.metadata ?? {};
+      if (JSON.stringify(oldContent) !== JSON.stringify(newContent))
+        kinds.push('material');
+      if (JSON.stringify(before) !== JSON.stringify(after))
+        kinds.push('layout');
+      if (edges(links, n.id) !== edges(target.edges, n.id)) kinds.push('links');
+    }
+    if (kinds.length)
+      changes.push({
+        title: n.title,
+        kinds,
+        from: old?.quizVersion,
+        to: n.quizVersion,
+      });
+  }
+  for (const old of current.values())
+    changes.push({ title: old.title, kinds: ['retire'] });
+  if (JSON.stringify(target.syllabus ?? null) !== JSON.stringify(syllabus))
+    changes.push({ title: '', kinds: ['syllabus'] });
+  return changes;
+}
+export async function touchStudyImpact(
+  tx: Prisma.TransactionClient,
+  ids: string[],
+) {
+  // Do not update the public lesson's updatedAt timestamp for private activity.
+  if (ids.length)
+    await tx.$executeRaw`UPDATE "Node" SET "impactRevision"="impactRevision"+1 WHERE id IN (${Prisma.join(ids)})`;
+}
+
 export async function graphImpact(
   tx: Prisma.TransactionClient,
   treeId: string,
   nodeId?: string,
 ) {
   const node = { treeId, archivedAt: null, ...(nodeId ? { id: nodeId } : {}) };
-  const [nodes, questions, attempts, completions] = await Promise.all([
-    tx.node.count({ where: node }),
-    tx.assessmentQuestion.count({ where: { node } }),
-    tx.assessmentAttempt.count({ where: { node } }),
-    tx.learningCompletion.count({ where: { node } }),
-  ]);
-  return { nodes, questions, attempts, completions };
+  const affected = await tx.node.findMany({
+    where: node,
+    select: { id: true, impactRevision: true },
+    orderBy: { id: 'asc' },
+  });
+  const nodes = affected.length;
+  const questions = nodes
+    ? await tx.assessmentQuestion.count({ where: { node } })
+    : 0;
+  const attempts = nodes
+    ? await tx.assessmentAttempt.count({ where: { node } })
+    : 0;
+  const completions = nodes
+    ? await tx.learningCompletion.count({ where: { node } })
+    : 0;
+  const impactToken = createHash('sha256')
+    .update(
+      JSON.stringify([
+        treeId,
+        nodeId,
+        affected,
+        questions,
+        attempts,
+        completions,
+      ]),
+    )
+    .digest('hex');
+  // Never reveal whether a particular student has private notes or a goal.
+  return {
+    nodes,
+    questions,
+    attempts,
+    completions,
+    impactToken,
+    mayHideStudyData: nodes > 0,
+  };
+}
+
+export function verifyImpact(
+  impact: Awaited<ReturnType<typeof graphImpact>>,
+  token: string | undefined,
+  revision: number,
+) {
+  if ((impact.nodes || token !== undefined) && impact.impactToken !== token)
+    throw new ConflictException({
+      message:
+        'Learning records changed. Review the impact again before confirming.',
+      impact: { ...impact, revision },
+    });
 }

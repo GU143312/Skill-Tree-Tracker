@@ -66,7 +66,7 @@ export async function recentLessons(
    SELECT "nodeId", MAX(at) AS "lastAt" FROM (
       SELECT s."nodeId",s."viewedAt" AS at
       FROM "LessonStudy" s JOIN "Node" n ON n.id=s."nodeId"
-      WHERE s."userId"=${userId} AND n."treeId"=${treeId} AND n."archivedAt" IS NULL
+      WHERE s."userId"=${userId} AND s."hasVisit" AND n."treeId"=${treeId} AND n."archivedAt" IS NULL
       UNION ALL
       SELECT a."nodeId",a."createdAt" AS at
       FROM "AssessmentAttempt" a JOIN "Node" n ON n.id=a."nodeId"

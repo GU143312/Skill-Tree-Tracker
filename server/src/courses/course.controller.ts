@@ -14,7 +14,7 @@ import type { AuthenticatedRequest } from '../auth/auth.types';
 import { CourseService } from './course.service';
 
 import {
-  courseInput,
+  createInput,
   updateInput,
   statusInput,
   accessInput,
@@ -110,6 +110,6 @@ export class CourseController {
 
   @Post()
   createCourse(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    return this.courseService.createCourse(req.user!, parse(courseInput, body));
+    return this.courseService.createCourse(req.user!, parse(createInput, body));
   }
 }

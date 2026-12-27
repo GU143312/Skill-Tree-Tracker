@@ -1,24 +1,12 @@
 import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient, type Prisma } from '@prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { pgAdapter } from '../src/pg-adapter';
 import { hashPassword } from '../src/auth/auth.utils';
 import { captureGraph } from '../src/tree/snapshots';
 
 // Optional local walkthrough. Only the two dedicated demonstration courses
 // receive records. Rerunning never rewrites, grades or reassigns existing work.
-const url = process.env.DATABASE_URL;
-if (
-  !url ||
-  process.env.NODE_ENV === 'production' ||
-  !['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)
-)
-  throw new Error(
-    'Use a local development or test database for the sample classroom.',
-  );
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: url }),
-});
 const zh = process.argv.includes('--zh');
 function tr<T>(cn: T, en: T) {
   return zh ? cn : en;
@@ -131,6 +119,7 @@ async function newCourse(
       id,
       officialTreeId: tree,
       status: 'published',
+      studio: true,
       audience: 'enrolled',
     },
   });
@@ -202,7 +191,7 @@ async function selfStudy(tx: Tx, teacher: string, student: string) {
   }
 }
 
-async function seed(tx: Tx) {
+export async function seedClassroom(tx: Tx) {
   if (await tx.course.findUnique({ where: { id: courseId } })) return false;
   const teacher = await tx.user.findUnique({
     where: { email: 'teacher@example.com' },
@@ -282,6 +271,7 @@ async function seed(tx: Tx) {
         metadata: {
           label,
           subtitle: tr('第 ' + week + ' 周', 'Week ' + week),
+          week,
           description: notes[i],
           position: { x, y },
         },
@@ -382,17 +372,31 @@ async function seed(tx: Tx) {
   });
   return true;
 }
-prisma
-  .$transaction(seed, { timeout: 30000 })
-  .then((created) =>
-    console.log(
-      created
-        ? 'Sample classroom ready. Use the two demo accounts.'
-        : 'Sample classroom already exists. No changes.',
-    ),
+if (require.main === module) {
+  const url = process.env.DATABASE_URL;
+  if (
+    !url ||
+    process.env.NODE_ENV === 'production' ||
+    !['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)
   )
-  .catch((e) => {
-    console.error(e.message);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+    throw new Error(
+      'Use a local development or test database for the sample classroom.',
+    );
+  const prisma = new PrismaClient({
+    adapter: pgAdapter({ connectionString: url }),
+  });
+  prisma
+    .$transaction(seedClassroom, { timeout: 30000 })
+    .then((created) =>
+      console.log(
+        created
+          ? 'Sample classroom ready. Use the two demo accounts.'
+          : 'Sample classroom already exists. No changes.',
+      ),
+    )
+    .catch((e) => {
+      console.error(e.message);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}

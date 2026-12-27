@@ -1,0 +1,73 @@
+{
+  "key": "orders.visualize",
+  "week": 4,
+  "minutes": 25,
+  "objective": "用从零开始的长度表达销售额，清楚列出币种、期间和 Unknown。",
+  "input": "使用第 07 节按分计算的 sales。需要本地 matplotlib。未安装时用表格软件从四行汇总插入条形图。图内采用英文以兼容本地字体。",
+  "example": "import matplotlib.pyplot as plt\nyuan = (sales / 100).sort_values()\nfig, ax = plt.subplots(figsize=(7, 3.5))\nbars = ax.barh(yuan.index, yuan, color=[\n    '#6a7283' if s == 'Unknown' else '#126753' for s in yuan.index])\nax.set(xlim=(0, yuan.max()*1.22), xlabel='Sales (CNY)',\n       title='Sales by region | 2–15 Mar 2026')\nfor bar, value in zip(bars, yuan):\n    ax.text(value + 5, bar.get_y()+bar.get_height()/2,\n            f'{value:.2f}', va='center')\nfig.tight_layout()\nfig.savefig('regions.png', dpi=150)\nplt.close(fig)\nprint(yuan.to_string())",
+  "output": "生成 regions.png，四条横条均从 0 开始。East 490、South 300、West 290、Unknown 70，图下配同口径数据表。",
+  "task": "改造图表供黑白打印，确保脱离颜色也可根据标签读出 Unknown。将零基线图与从 280 元开始的截断版本进行比较，在报告说明为什么交付前者。",
+  "checks": [
+    "图题含时间段，金额轴标出 CNY 或人民币元。",
+    "所有地区都出现且数值可读。",
+    "用明细重新核对图表合计。"
+  ],
+  "misconception": "截断条形图基线会夸大长度差，甚至让 70 元的 Unknown 消失。保留文字标签可以帮助无法区分颜色的读者。",
+  "assets": [
+    "valid-orders.csv",
+    "report.md"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "10 · 选择图形",
+  "description": "把地区销售额画成可读的条形图，附上数值表，保留未知地区。",
+  "requires": [
+    "orders.group-region"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "要比较四个无自然顺序的地区销售额，哪种交付最便于精确比较？",
+      "options": [
+        "零起点条形图并附四行金额表",
+        "只用折线连接按字母排列的地区",
+        "只展示金额最大的地区",
+        "柱长从 280 元起算"
+      ],
+      "correctOptionIndex": 0,
+      "difficulty": "easy",
+      "hint": "分类比较要让读者既看见相对大小，也能读出实际数额。",
+      "explanation": "分类条形图从零开始，附表保留精确金额与未知地区。",
+      "feedback": [
+        "长度与实际金额成比例。",
+        "折线容易暗示连续变化。",
+        "其他类别的信息消失。",
+        "会夸大 South 与 West 的差距。"
+      ],
+      "reviewed": true,
+      "target": "选择用于分类比较的图表"
+    },
+    {
+      "prompt": "当前图包含 490、300、290、70 四个数，只有颜色区分地区。最优先补什么？",
+      "options": [
+        "给最长的条形加阴影",
+        "把四个数改为整数排名",
+        "移除 Unknown 以简化图例",
+        "直接标注地区、币种与日期，并提供数据表"
+      ],
+      "correctOptionIndex": 3,
+      "difficulty": "medium",
+      "hint": "考虑黑白打印和没有看过原始表的人。",
+      "explanation": "读者需要明白类别、单位和覆盖时间，且无需依赖颜色即可读值。",
+      "feedback": [
+        "阴影不增加信息。",
+        "排名丢失金额大小。",
+        "删除类别会使图表无法对账。",
+        "补足了理解和核对所需的信息。"
+      ],
+      "reviewed": true,
+      "target": "设计可复核的图表标签"
+    }
+  ]
+}

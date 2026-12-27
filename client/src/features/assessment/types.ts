@@ -20,6 +20,9 @@ export type QuestionInput = {
   difficulty: 'easy' | 'medium' | 'hard';
 };
 export type Question = Omit<QuestionInput, 'correctOptionIndex'> & {
+  choiceFeedback?: string[];
+  needsReview?: boolean;
+  target?: string;
   id: string;
   nodeId: string;
   correctOptionIndex?: number;
@@ -34,6 +37,7 @@ export type Question = Omit<QuestionInput, 'correctOptionIndex'> & {
   active?: boolean;
 };
 export type Answer = {
+  choiceFeedback?: string[];
   isCorrect: boolean;
   nodeStatus: NodeStatus;
   nextAction: 'retry' | 'unlock';

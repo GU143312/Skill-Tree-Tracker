@@ -8,6 +8,11 @@ export type AuthUser = {
 };
 
 export type CourseSummary = {
+  studio?: boolean;
+  hasDraft?: boolean;
+  sourceKey?: string | null;
+  sourceVersion?: string | null;
+  timeZone?: string;
   id: string;
   title: string;
   description?: string | null;

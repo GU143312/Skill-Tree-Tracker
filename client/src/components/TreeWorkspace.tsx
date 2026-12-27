@@ -21,6 +21,7 @@ import {
   type Changes,
 } from '../features/graph/changes';
 import StudyTools from '../features/learning/StudyTools';
+import LessonMaterial from '../features/learning/LessonMaterial';
 import AssessmentPanel from './AssessmentPanel';
 import '../features/graph/workspace.css';
 
@@ -98,7 +99,8 @@ function Workspace(props: WorkspaceProps) {
       </main>
     );
 
-  const editable = graph.accessMode === 'editable';
+  const movable = graph.accessMode === 'editable';
+  const editable = movable && !graph.studio;
   const owner = graph.ownerUserId === user.userId;
   const lesson =
     panel === 'lesson'
@@ -187,7 +189,13 @@ function Workspace(props: WorkspaceProps) {
       )
         return;
       await http(
-        path + '/nodes/' + node.id + '?revision=' + data.revision,
+        path +
+          '/nodes/' +
+          node.id +
+          '?revision=' +
+          data.revision +
+          '&impactToken=' +
+          data.impactToken,
         'DELETE',
       );
       open('overview', undefined, true);
@@ -256,9 +264,11 @@ function Workspace(props: WorkspaceProps) {
               ? t('个人学习路径', 'Personal path')
               : t('官方技能树', 'Course tree')}{' '}
             ·{' '}
-            {editable
-              ? t('可编辑', 'Editable')
-              : t('拖动仅本地可见', 'Local layout only')}
+            {movable && graph.studio
+              ? t('可调整布局', 'Layout editing')
+              : editable
+                ? t('可编辑', 'Editable')
+                : t('拖动仅本地可见', 'Local layout only')}
           </small>
         </div>
         <button className="sync row" onClick={() => open('members')}>
@@ -290,9 +300,23 @@ function Workspace(props: WorkspaceProps) {
             ＋ {t('添加节点', 'Add node')}
           </button>
         )}
-        {owner && teacher && (
+        {owner && teacher && !graph.studio && (
           <button onClick={() => open('outline')}>
             {t('导入大纲', 'Import')}
+          </button>
+        )}
+        {owner && teacher && props.onDesign && (
+          <button
+            className={graph.studio ? 'primary' : ''}
+            onClick={() => {
+              if (confirmLeave())
+                props.onDesign?.(
+                  lesson?.metadata.lesson?.key ??
+                    (lesson ? 'legacy.' + lesson.id : undefined),
+                );
+            }}
+          >
+            {t('课程设计', 'Design course')}
           </button>
         )}
         {owner && (
@@ -314,7 +338,7 @@ function Workspace(props: WorkspaceProps) {
         >
           {t('重做', 'Redo')}
         </button>
-        {!editable && (
+        {!movable && (
           <button onClick={motion.clear}>
             {t('重置布局', 'Reset layout')}
           </button>
@@ -464,7 +488,7 @@ function Workspace(props: WorkspaceProps) {
               run={run}
               onRestore={replaced}
             />
-          ) : panel === 'outline' && owner && teacher ? (
+          ) : panel === 'outline' && owner && teacher && !graph.studio ? (
             <OutlineImport
               http={http}
               path={path}
@@ -537,6 +561,16 @@ function Workspace(props: WorkspaceProps) {
                   )}
                 </>
               )}
+              {lesson.metadata.lesson && (
+                <LessonMaterial
+                  key={lesson.id + ':' + lesson.editRevision}
+                  material={lesson.metadata.lesson}
+                  http={http}
+                  nodeId={lesson.id}
+                  editRevision={lesson.editRevision}
+                  interactive={!teacher && lesson.status !== 'locked'}
+                />
+              )}
               {editable && (
                 <details className="editor-block" open={teacher || undefined}>
                   <summary>{t('编辑节点', 'Edit lesson')}</summary>
@@ -578,6 +612,7 @@ function Workspace(props: WorkspaceProps) {
                 />
               )}
               <AssessmentPanel
+                studio={graph.studio}
                 focusQuestion={
                   lesson.id === initialNodeId
                     ? props.initialQuestionId
@@ -617,7 +652,14 @@ function Workspace(props: WorkspaceProps) {
             <>
               <h2>{t('课程概览', 'Overview')}</h2>
               {course.description && <p>{course.description}</p>}
-              {teacher ? (
+              {teacher && graph.studio ? (
+                <p className="muted">
+                  {t(
+                    '拖动节点保存布局。教学内容和题目请在课程设计中编辑、预览并发布。',
+                    'Drag lessons to save layout. Edit, preview and publish lessons and assessments in Course design.',
+                  )}
+                </p>
+              ) : teacher ? (
                 <p className="muted">
                   {t(
                     '点击节点编辑内容、设置先修关系和发布题目。可通过拖动右侧圆点建立依赖。',

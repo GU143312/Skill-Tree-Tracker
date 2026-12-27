@@ -198,8 +198,7 @@ export class DraftGenerator {
         nodeId,
         questions,
         generationMode: 'mock',
-        warning:
-          'No AI provider key configured (ANTHROPIC_API_KEY / GEMINI_API_KEY). Returned contextual mock questions instead.',
+        warning: `No AI provider key configured. Local templates returned ${questions.length} distinct questions (requested ${resolvedFallbackCount}).`,
       };
     }
 
@@ -265,8 +264,7 @@ export class DraftGenerator {
       nodeId,
       questions,
       generationMode: 'manual-fallback',
-      warning:
-        'AI service unavailable or returned invalid data. Please switch to manual question input.',
+      warning: `Please switch to manual question input. Local templates returned ${questions.length} distinct questions (requested ${resolvedFallbackCount}).`,
     };
   }
 
@@ -462,8 +460,7 @@ export class DraftGenerator {
       language,
     });
 
-    return Array.from({ length: count }, (_, index) => {
-      const template = templates[index % templates.length];
+    return templates.slice(0, count).map((template) => {
       return this.toDraftQuestion({
         nodeId,
         createdBy,

@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma.service';
 import type { AuthUser } from '../auth/auth.types';
 import {
   canRead,
+  asMetadata,
   graphAccess,
   learningStates,
   lockedNode,
@@ -17,6 +18,9 @@ import {
   publishedFor,
 } from '../tree/graph-state';
 import { recommend } from './recommendation';
+import { touchStudyImpact } from '../tree/snapshots';
+import { selfCheck, recordVisit } from './tracking';
+import { activity } from './activity';
 
 type Note = { note: string; bookmarked: boolean; revision: number };
 type Evidence = {
@@ -53,12 +57,27 @@ function student(user: AuthUser) {
 @Injectable()
 export class LearningService {
   constructor(private readonly prisma: PrismaService) {}
+  check(
+    user: AuthUser,
+    nodeId: string,
+    input?: Parameters<typeof selfCheck>[3],
+  ) {
+    return this.prisma.$transaction((tx) => selfCheck(tx, user, nodeId, input));
+  }
 
   async study(user: AuthUser, nodeId: string, edit?: Note) {
     const userId = student(user);
     return this.prisma.$transaction(async (tx) => {
       const node = await lockedNode(tx, nodeId, userId);
       if (!canRead(user, node.tree)) throw new ForbiddenException();
+      const visitedAt = edit
+        ? undefined
+        : await recordVisit(
+            tx,
+            userId,
+            nodeId,
+            node.tree.course?.timeZone ?? 'Asia/Shanghai',
+          );
       const key = { userId, nodeId };
       const where = { userId_nodeId: key };
       const data = edit
@@ -73,13 +92,20 @@ export class LearningService {
           throw new ConflictException(
             'Your note changed in another tab. Copy your draft and refresh.',
           );
+        await touchStudyImpact(tx, [nodeId]);
       }
       return tx.lessonStudy.upsert({
         where,
-        create: { ...key, ...data, revision: edit ? 1 : 0 },
+        create: {
+          ...key,
+          ...data,
+          revision: edit ? 1 : 0,
+          viewedAt: visitedAt,
+          hasVisit: !edit,
+        },
         update: edit
           ? { ...data, revision: { increment: 1 } }
-          : { viewedAt: new Date() },
+          : { viewedAt: visitedAt, hasVisit: true },
         select: {
           note: true,
           bookmarked: true,
@@ -100,6 +126,15 @@ export class LearningService {
       if (!tree) throw new NotFoundException('Tree not found.');
       if (!canRead(user, tree)) throw new ForbiddenException();
       const key = { treeId, userId };
+      const previous = await tx.studyGoal.findUnique({
+        where: { userId_treeId: key },
+        select: { nodeId: true },
+      });
+      if ((previous?.nodeId ?? null) !== nodeId)
+        await touchStudyImpact(tx, [
+          ...(previous ? [previous.nodeId] : []),
+          ...(nodeId ? [nodeId] : []),
+        ]);
       if (!nodeId) {
         await tx.studyGoal.deleteMany({ where: key });
         return { nodeId: null };
@@ -121,6 +156,66 @@ export class LearningService {
     });
   }
 
+  async retired(user: AuthUser) {
+    const userId = student(user);
+    const rows = await this.prisma.node.findMany({
+      where: {
+        archivedAt: { not: null },
+        tree: {
+          OR: [
+            { treeType: 'personal', ownerUserId: userId },
+            {
+              treeType: 'official',
+              isPublic: true,
+              course: { is: publishedFor(userId) },
+            },
+          ],
+        },
+        OR: [
+          {
+            studies: {
+              some: {
+                userId,
+                OR: [{ note: { not: '' } }, { bookmarked: true }],
+              },
+            },
+          },
+          { goals: { some: { userId } } },
+        ],
+      },
+      select: {
+        id: true,
+        treeId: true,
+        title: true,
+        archivedAt: true,
+        tree: { select: { title: true, courseId: true } },
+        goals: { where: { userId }, select: { nodeId: true } },
+        studies: {
+          where: { userId },
+          select: { note: true, bookmarked: true },
+        },
+      },
+      orderBy: [{ archivedAt: 'desc' }, { id: 'asc' }],
+    });
+    return rows.map((n) => ({
+      nodeId: n.id,
+      title: n.title,
+      treeId: n.treeId,
+      treeTitle: n.tree.title,
+      courseId: n.tree.courseId,
+      archivedAt: n.archivedAt,
+      wasGoal: n.goals.length > 0,
+      note: n.studies[0]?.note ?? '',
+      bookmarked: n.studies[0]?.bookmarked ?? false,
+    }));
+  }
+
+  async activity(user: AuthUser, treeId: string, days: number) {
+    student(user);
+    return this.prisma.$transaction((tx) => activity(tx, user, treeId, days), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    });
+  }
   async overview(user: AuthUser) {
     const userId = student(user);
     return this.prisma.$transaction(
@@ -141,6 +236,7 @@ export class LearningService {
             id: true,
             treeType: true,
             courseId: true,
+            course: { select: { timeZone: true } },
             title: true,
             goals: { where: { userId }, select: { nodeId: true } },
             edges: { select: { sourceNodeId: true, targetNodeId: true } },
@@ -151,14 +247,25 @@ export class LearningService {
                 id: true,
                 title: true,
                 quizVersion: true,
+                metadata: true,
                 manualLocked: true,
                 completions: {
                   where: { userId },
-                  select: { version: true, completedAt: true },
+                  select: {
+                    version: true,
+                    completedAt: true,
+                    reason: true,
+                    carriedFrom: true,
+                  },
                 },
                 studies: {
                   where: { userId },
-                  select: { viewedAt: true, note: true, bookmarked: true },
+                  select: {
+                    viewedAt: true,
+                    hasVisit: true,
+                    note: true,
+                    bookmarked: true,
+                  },
                 },
                 assessmentQuestions: {
                   where: { status: 'approved' },
@@ -199,6 +306,11 @@ export class LearningService {
         })[] = [];
         const activities: (Link & { at: Date; completed: boolean })[] = [];
         const summaries = trees.map((tree) => {
+          const order = (n: { metadata: Prisma.JsonValue }) =>
+            Number(
+              asMetadata(n.metadata).lessonOrder ?? Number.MAX_SAFE_INTEGER,
+            );
+          tree.nodes.sort((a, b) => order(a) - order(b));
           const states = learningStates(tree.nodes, tree.edges);
           let completed = 0,
             unresolved = 0,
@@ -217,9 +329,16 @@ export class LearningService {
             const study = n.studies[0];
             if (study?.note || study?.bookmarked)
               saved.push({ ...item, ...study });
+            const completion = n.completions.find(
+              (c) => c.version === n.quizVersion,
+            );
+            const earnedAt =
+              completion?.reason === 'carry'
+                ? completion.carriedFrom
+                : state.completedAt;
             let time = Math.max(
-              study?.viewedAt.getTime() ?? 0,
-              state.completedAt?.getTime() ?? 0,
+              study?.hasVisit ? study.viewedAt.getTime() : 0,
+              earnedAt?.getTime() ?? 0,
             );
             for (const q of byNode.get(n.id) ?? []) {
               time = Math.max(time, q.lastAt.getTime());
@@ -258,6 +377,22 @@ export class LearningService {
             courseId: tree.courseId,
             treeType: tree.treeType,
             title: tree.title,
+            timeZone: tree.course?.timeZone ?? 'Asia/Shanghai',
+            lessons: tree.nodes.map((n) => {
+              const { status, unmet } = states.get(n.id)!;
+              const week = asMetadata(n.metadata).week;
+              return {
+                id: n.id,
+                title: n.title,
+                week: typeof week === 'number' ? week : null,
+                status,
+                unmet,
+                paused: n.manualLocked,
+                source:
+                  n.completions.find((c) => c.version === n.quizVersion)
+                    ?.reason ?? null,
+              };
+            }),
             total: tree.nodes.length,
             completed,
             ready,
@@ -267,13 +402,23 @@ export class LearningService {
             lastAt: last ? new Date(last) : null,
           };
         });
+        const personal = new Set(
+          trees.filter((t) => t.treeType === 'personal').map((t) => t.id),
+        );
+        const slots = [4, 4];
         return {
+          generatedAt: new Date(),
           trees: summaries.sort(
             (a, b) => (b.lastAt?.getTime() ?? 0) - (a.lastAt?.getTime() ?? 0),
           ),
           recent: activities
             .sort((a, b) => b.at.getTime() - a.at.getTime())
-            .slice(0, 8),
+            .filter((item) => {
+              const scope = Number(personal.has(item.treeId));
+              if (!slots[scope]) return false;
+              slots[scope] -= 1;
+              return true;
+            }),
           mistakes: mistakes.sort(
             (a, b) => b.lastWrongAt.getTime() - a.lastWrongAt.getTime(),
           ),

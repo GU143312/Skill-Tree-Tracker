@@ -1,0 +1,207 @@
+.study-plots {
+  container: study / inline-size;
+}
+.portal .study-plots select {
+  width: min(420px, 100%);
+  text-overflow: ellipsis;
+}
+.study-plots .plot-legend {
+  gap: 14px;
+}
+.plot-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.plot-legend .swatch {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+.plot-legend .swatch.mastered,
+.portal button.piece.mastered {
+  color: white;
+  background: #11654d;
+}
+.plot-legend .swatch.available,
+.portal button.piece.available {
+  color: #133a31;
+  background: #9cddbc;
+}
+.plot-legend .swatch.locked,
+.portal button.piece.locked {
+  color: #4a544d;
+  background: repeating-linear-gradient(120deg, #f1f3ec 0 5px, #e6e9de 5px 9px);
+}
+.week-scroll {
+  max-height: 295px;
+  overflow: auto;
+  padding: 3px;
+}
+.week-row {
+  display: grid;
+  grid-template-columns: minmax(62px, auto) 1fr minmax(46px, auto);
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+}
+.week-row > span {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.week-band {
+  display: flex;
+  gap: 3px;
+}
+.portal button.piece {
+  padding: 2px 3px;
+  min-width: 22px;
+  flex-basis: 0;
+  min-height: 32px;
+  border: 0;
+  border-radius: 5px;
+}
+.portal button.piece:not(:disabled):hover,
+.portal button.piece[aria-pressed='true'] {
+  outline: 2px solid #1d5747;
+  outline-offset: 1px;
+  filter: brightness(0.95);
+}
+.portal button.piece.mastered:hover {
+  background: #0c503c;
+}
+.portal button.piece.available:hover {
+  background: #8acfaf;
+}
+.portal button.piece.locked:hover {
+  background: #dde3d5;
+}
+.portal .chart-detail {
+  background: #f4f8f4;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+}
+.chart-detail .attempt-entry {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.portal .chart-detail button.link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  max-width: 100%;
+}
+.portal .plot-table {
+  max-width: 100%;
+  min-width: 0;
+  font-size: 13px;
+}
+.portal .plot-table[open] {
+  flex-basis: 100%;
+}
+.portal :is(.plot-table, .daily-mistakes) > summary {
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 6px;
+}
+.portal .plot-table table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.portal .plot-table :is(th, td) {
+  text-align: left;
+  padding: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.portal .plot-table .table-scroll {
+  max-width: 100%;
+  overflow: auto;
+  max-height: 380px;
+}
+.portal .plot-table caption {
+  padding: 10px 0;
+  color: var(--subtle);
+}
+.daily-plot .calendar-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.daily-plot .calendar-bars.days-28 {
+  grid-template-columns: repeat(28, minmax(0, 1fr));
+}
+.portal .calendar-bars button.date-bar {
+  padding: 5px 1px;
+  display: grid;
+  gap: 3px;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid transparent;
+  justify-content: stretch;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.portal .calendar-bars button.date-bar[aria-pressed='true'],
+.portal .calendar-bars button.date-bar:hover {
+  background: #eff8f4;
+  border-color: #86ac9c;
+}
+.date-bar .shaft {
+  height: 92px;
+  background: #f1f5ef;
+  display: flex;
+  max-width: 50px;
+  border-radius: 5px;
+  width: 83%;
+  overflow: hidden;
+  align-items: flex-end;
+  margin: auto;
+}
+.date-bar .shaft.partial {
+  background: repeating-linear-gradient(120deg, #fafbf5 0 6px, #e5e9e0 6px 9px);
+}
+.date-bar .shaft i {
+  display: block;
+  width: 100%;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+}
+.date-bar .activity-mark {
+  font-size: 15px;
+  color: #66766c;
+}
+.date-bar .activity-mark.active {
+  color: #107a50;
+}
+@container study (max-width:880px) {
+  .daily-plot .calendar-bars.days-28 {
+    grid-template-columns: repeat(14, minmax(0, 1fr));
+  }
+  .days-28 .shaft {
+    height: 60px;
+  }
+}
+@container study (max-width:500px) {
+  .daily-plot .calendar-bars.days-28 {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .daily-plot .calendar-bars {
+    gap: 2px;
+  }
+  .calendar-bars .date-bar b {
+    font-size: 11px;
+  }
+  .days-28 .shaft {
+    height: 46px;
+  }
+  .study-plots .week-row {
+    gap: 6px;
+    grid-template-columns: 55px 1fr 44px;
+  }
+}

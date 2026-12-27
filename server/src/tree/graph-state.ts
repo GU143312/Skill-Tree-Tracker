@@ -14,6 +14,7 @@ export type GraphAccess = Pick<
 > & {
   course?: {
     status: string;
+    studio?: boolean;
     audience?: string;
     studentPermissions?: { canEditOfficialTree: boolean }[];
   } | null;
@@ -75,6 +76,9 @@ export function graphAccess(userId: string) {
     course: {
       select: {
         status: true,
+        studio: true,
+        timeZone: true,
+        trackingSince: true,
         audience: true,
         studentPermissions: {
           where: { studentUserId: userId },
@@ -101,10 +105,24 @@ export async function lockGraph(tx: Prisma.TransactionClient, treeId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${treeId}, 0))`;
 }
 
-export async function bumpGraph(tx: Prisma.TransactionClient, treeId: string) {
+export function requireDirectEditing(tree: GraphAccess) {
+  if (tree.treeType === 'official' && tree.course?.studio)
+    throw new ConflictException(
+      '请在课程设计中保存并发布。 · Use Course design to edit and publish this lesson.',
+    );
+}
+
+export async function bumpGraph(
+  tx: Prisma.TransactionClient,
+  treeId: string,
+  content = true,
+) {
   return tx.tree.update({
     where: { id: treeId },
-    data: { revision: { increment: 1 } },
+    data: {
+      revision: { increment: 1 },
+      ...(content ? { contentRevision: { increment: 1 } } : {}),
+    },
     select: { revision: true },
   });
 }

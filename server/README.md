@@ -8,13 +8,16 @@ Run `npm run dev:server` from the root after [database setup](../README.md#local
 | --- | --- |
 | `src/auth` | Accounts, authenticated sessions and role checks |
 | `src/courses` | Publication, enrollment, classes, personal plans and editing permissions |
+| `src/design` | Validated local course kits, drafts, change review, stable lesson keys and publication |
 | `src/tree` | Graph writes, cycle checks, per-user eligibility and rollback |
 | `src/assessment` | Draft generation, quiz editions, approvals, attempts and grading |
-| `src/learning` | Current study activity, recommendations, goals, notes, bookmarks and mistakes |
-| `src/teaching` | Edition-aware reports, participation and first-try counts |
+| `src/learning` | Study days, self-checks, recommendations, retired material and private learner records |
+| `src/teaching` | Class and edition reports, week filters, mastery sources and first-choice distributions |
 | `src/collab` | Authenticated change notifications and presence |
 | `prisma` | Versioned migrations and optional demo accounts and classes |
 | `test` | Nest HTTP integration tests and upgrade fixtures |
+
+[Bundled materials](../content/courses/) are read from disk. Retain this directory alongside `server/` when running the built application. [Classroom guide / 课堂指南](../docs/classroom.md) · [v1.3](../docs/releases/v1.3.md)
 
 After `db:seed` in a new local development database, `npm run db:classroom` adds the sample cohort. Append `-- --zh` on the first run for Chinese lesson content. See the [architecture guide](../docs/architecture.md) for ownership and reporting rules.
 

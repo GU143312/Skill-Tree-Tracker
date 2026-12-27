@@ -19,6 +19,7 @@ import {
   type OpenTree,
 } from '../features/learning/types';
 const TeacherHome = lazy(() => import('../features/teaching/TeacherHome'));
+const Studio = lazy(() => import('../features/design/Studio'));
 const StudentHome = lazy(() => import('../features/learning/StudentHome'));
 const Classroom = lazy(() => import('../features/teaching/Classroom'));
 const TreeWorkspace = lazy(() => import('./TreeWorkspace'));
@@ -56,7 +57,24 @@ export default function CourseDashboard({
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [overview, setOverview] = useState<Overview>(emptyOverview);
   const [tab, setTab] = useState<Tab>('courses');
+  const [reviewTree, setReviewTree] = useState<string>();
   const [managed, setManaged] = useState<string>();
+  const [designer, setDesigner] = useState<{
+    id: string;
+    key?: string;
+    prompt?: string;
+  }>();
+  function design(id: string, key?: string, prompt?: string) {
+    previous.current = {
+      y: window.scrollY,
+      focus:
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null,
+    };
+    setDesigner({ id, key, prompt });
+    window.scrollTo({ top: 0 });
+  }
   const [workspace, setWorkspace] = useState<Selection>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -75,8 +93,10 @@ export default function CourseDashboard({
       ]);
       if (seq !== requests.current) return;
       const [catalog, learning] = results;
-      if (catalog.status === 'fulfilled') setCourses(catalog.value);
-      if (learning.status === 'fulfilled') setOverview(learning.value);
+      setCourses(catalog.status === 'fulfilled' ? catalog.value : []);
+      setOverview(
+        learning.status === 'fulfilled' ? learning.value : emptyOverview,
+      );
       if (catalog.status === 'rejected') throw catalog.reason;
       if (learning.status === 'rejected') throw learning.reason;
     } catch (e) {
@@ -150,20 +170,48 @@ export default function CourseDashboard({
           initialAccessMode={editable ? 'editable' : 'readonly'}
           onAuthError={onAuthError}
           onBack={backToDashboard}
+          onDesign={
+            teacher && !personal
+              ? (key) => {
+                  setWorkspace(undefined);
+                  design(workspace.course.id, key);
+                }
+              : undefined
+          }
         />
       </Suspense>
     );
   }
   const selected = courses.find((c) => c.id === managed);
-  function select(next: Tab) {
+  function select(next: Tab, treeId?: string) {
     setTab(next);
+    setReviewTree(next === 'mistakes' ? treeId : undefined);
     setManaged(undefined);
     if (window.scrollY) window.scrollTo({ top: 0 });
   }
   return (
     <>
       {workspace && renderWorkspace(workspace)}
-      <Activity mode={workspace ? 'hidden' : 'visible'}>
+      {designer && teacher && (
+        <Suspense fallback={pending}>
+          <Studio
+            key={designer.id}
+            http={http}
+            courseId={designer.id}
+            sourceKey={courses.find((c) => c.id === designer.id)?.sourceKey}
+            title={courses.find((c) => c.id === designer.id)?.title ?? ''}
+            userId={user.userId}
+            focusKey={designer.key}
+            focusPrompt={designer.prompt}
+            onExit={() => {
+              setDesigner(undefined);
+              setReload((v) => v + 1);
+              backToDashboard();
+            }}
+          />
+        </Suspense>
+      )}
+      <Activity mode={workspace || designer ? 'hidden' : 'visible'}>
         <Shell
           user={user}
           active={tab}
@@ -191,6 +239,7 @@ export default function CourseDashboard({
             ) : teacher ? (
               selected ? (
                 <Classroom
+                  design={design}
                   key={selected.id}
                   course={selected}
                   http={http}
@@ -204,6 +253,7 @@ export default function CourseDashboard({
                 />
               ) : (
                 <TeacherHome
+                  design={design}
                   http={http}
                   courses={courses}
                   refresh={refresh}
@@ -213,7 +263,8 @@ export default function CourseDashboard({
               )
             ) : (
               <StudentHome
-                key={tab}
+                key={tab + ':' + (reviewTree ?? '')}
+                reviewTree={reviewTree}
                 tab={tab}
                 select={select}
                 http={http}

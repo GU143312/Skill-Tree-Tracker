@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import StudyCharts from './StudyCharts';
 import { useI18n, useText } from '../../lib/i18n';
 import { failure, type Http } from '../../lib/http';
 import type { CourseSummary } from '../../types/app';
@@ -11,7 +12,8 @@ import StudyBanner from './StudyBanner';
 
 type Props = {
   tab: Tab;
-  select: (t: Tab) => void;
+  select: (t: Tab, treeId?: string) => void;
+  reviewTree?: string;
   http: Http;
   courses: CourseSummary[];
   overview: Overview;
@@ -38,6 +40,7 @@ function parentOf(item: Summary): CourseSummary {
 export default function StudentHome({
   tab,
   select,
+  reviewTree,
   http,
   courses,
   overview,
@@ -67,7 +70,13 @@ export default function StudentHome({
   }
   if (tab === 'mistakes' || tab === 'notes')
     return (
-      <ReviewShelf data={overview} mistakes={tab === 'mistakes'} go={go} />
+      <ReviewShelf
+        data={overview}
+        initialTree={reviewTree}
+        mistakes={tab === 'mistakes'}
+        go={go}
+        http={http}
+      />
     );
 
   const plans = overview.trees.filter((tree) => tree.treeType === 'personal');
@@ -94,13 +103,14 @@ export default function StudentHome({
       .includes(search.trim().toLowerCase());
     if (!matches) return false;
     const finished = !!summary?.total && summary.completed === summary.total;
+    const started = !!summary?.lastAt || !!summary?.completed;
     return (
       filter === 'all' ||
       (filter === 'learning'
-        ? summary?.lastAt && !finished
+        ? started && !finished
         : filter === 'done'
           ? finished
-          : !summary?.lastAt)
+          : !started)
     );
   });
   const index = Math.min(page, Math.max(0, Math.ceil(entries.length / 9) - 1));
@@ -129,7 +139,6 @@ export default function StudentHome({
       setCreating('');
     }
   }
-  const pending = overview.mistakes.filter((m) => !m.resolved).length;
   const recent = overview.recent
     .filter(
       (m) =>
@@ -173,10 +182,17 @@ export default function StudentHome({
         <StudyBanner
           summary={featured}
           onResume={() => resume(featured)}
-          pending={personal ? 0 : pending}
-          onReview={() => select('mistakes')}
+          pending={personal ? 0 : featured.unresolved}
+          onReview={() => select('mistakes', featured.treeId)}
         />
       )}
+      <StudyCharts
+        personal={personal}
+        overview={overview}
+        http={http}
+        initial={featured?.treeId}
+        go={go}
+      />
       <section className="stack">
         <div className="actions spread">
           <h2>

@@ -1,4 +1,12 @@
-export type LessonEdition = { id: string; title: string; quizVersion: number };
+export type LessonEdition = {
+  id: string;
+  title: string;
+  quizVersion: number;
+  week?: number | null;
+  description?: string;
+  key?: string;
+  requires?: { id: string; title: string }[];
+};
 export type Member = {
   studentUserId: string;
   displayName: string;
@@ -12,8 +20,13 @@ export type GradeItem = {
   version: number;
   prompt: string;
   options: string[];
+  feedback?: string[];
+  target?: string;
+  correctOptionIndex?: number;
 };
 export type Finished = {
+  reason?: string;
+  carriedFrom?: Date | null;
   userId: string;
   displayName: string;
   nodeId: string;
@@ -34,13 +47,24 @@ export type Observation = {
 };
 
 export function computeMetrics(
-  lessons: LessonEdition[],
+  allLessons: LessonEdition[],
   questions: GradeItem[],
   roster: Member[],
   grades: Observation[],
   finished: Finished[],
   groupId?: string,
+  week?: number | null,
 ) {
+  const lessons =
+    week === undefined
+      ? allLessons
+      : allLessons.filter((l) => (l.week ?? null) === week);
+  const allEditions = new Map(allLessons.map((n) => [n.id, n.quizVersion]));
+  const validQuestions = new Map(
+    questions
+      .filter((q) => allEditions.get(q.nodeId) === q.version)
+      .map((q) => [q.id, q.nodeId]),
+  );
   const enrollment = new Map(roster.map((m) => [m.studentUserId, m]));
   const selected = (id: string) =>
     !groupId || (enrollment.get(id)?.groupId ?? 'ungrouped') === groupId;
@@ -59,6 +83,10 @@ export function computeMetrics(
       enrolled: enrollment.has(id),
       lastAt: null as Date | null,
       completedIds: [] as string[],
+      carriedIds: [] as string[],
+      selfIds: [] as string[],
+      attemptedIds: [] as string[],
+      allCompletedIds: [] as string[],
       unresolvedIds: [] as string[],
       ...metrics(),
     };
@@ -79,6 +107,9 @@ export function computeMetrics(
         ...metrics(),
         started: new Set<string>(),
         mastered: new Set<string>(),
+        unresolved: new Set<string>(),
+        carried: 0,
+        self: 0,
         questionCount: 0,
       },
     ]),
@@ -90,12 +121,31 @@ export function computeMetrics(
         rows.get(q.nodeId)!.questionCount++;
         return [
           q.id,
-          { ...q, ...metrics(), wrongChoices: q.options.map(() => 0) },
+          {
+            ...q,
+            ...metrics(),
+            unresolved: 0,
+            firstChoices: q.options.map(() => 0),
+            wrongChoices: q.options.map(() => 0),
+          },
         ];
       }),
   );
   for (const m of roster)
     if (selected(m.studentUserId)) get(m.studentUserId, m.displayName);
+  // The cohort belongs to the selected course edition. A week filter must not
+  // erase ungrouped learners whose evidence is confined to another week.
+  const masteredAll = new Map<string, Set<string>>();
+  for (const e of finished) {
+    if (!selected(e.userId) || allEditions.get(e.nodeId) !== e.version)
+      continue;
+    const set = masteredAll.get(e.userId) ?? new Set<string>();
+    if (!set.has(e.nodeId))
+      get(e.userId, e.displayName).allCompletedIds.push(e.nodeId);
+    set.add(e.nodeId);
+    masteredAll.set(e.userId, set);
+  }
+  const attempted = new Map<string, Set<string>>();
   for (const event of finished) {
     if (!selected(event.userId) || edition.get(event.nodeId) !== event.version)
       continue;
@@ -103,18 +153,45 @@ export function computeMetrics(
     if (row.mastered.has(event.userId)) continue;
     row.started.add(event.userId);
     row.mastered.add(event.userId);
-    get(event.userId, event.displayName, event.completedAt).completedIds.push(
-      event.nodeId,
+    const carried = event.reason === 'carry';
+    const person = get(
+      event.userId,
+      event.displayName,
+      carried ? (event.carriedFrom ?? undefined) : event.completedAt,
     );
+    person.completedIds.push(event.nodeId);
+    if (carried) {
+      person.carriedIds.push(event.nodeId);
+      row.carried++;
+    }
+    if (event.reason === 'self') {
+      person.selfIds.push(event.nodeId);
+      row.self++;
+    }
   }
   for (const entry of grades) {
+    if (
+      validQuestions.get(entry.questionId) !== entry.nodeId ||
+      !selected(entry.userId)
+    )
+      continue;
+    get(entry.userId, entry.displayName);
     const q = items.get(entry.questionId);
     if (!q || q.nodeId !== entry.nodeId || !selected(entry.userId)) continue;
     const person = get(entry.userId, entry.displayName, entry.lastAt);
     const row = rows.get(entry.nodeId)!;
     row.started.add(entry.userId);
-    if (!entry.passed && !row.mastered.has(entry.userId))
+    const ids = attempted.get(entry.userId) ?? new Set<string>();
+    if (!ids.has(entry.nodeId)) person.attemptedIds.push(entry.nodeId);
+    ids.add(entry.nodeId);
+    attempted.set(entry.userId, ids);
+    if (!entry.passed && !row.mastered.has(entry.userId)) {
       person.unresolvedIds.push(entry.questionId);
+      row.unresolved.add(entry.userId);
+      q.unresolved++;
+    }
+    if (entry.firstChoice >= 0 && entry.firstChoice < q.options.length)
+      q.firstChoices[entry.firstChoice]++;
     if (
       !entry.firstCorrect &&
       entry.firstChoice >= 0 &&
@@ -135,7 +212,15 @@ export function computeMetrics(
     summary: {
       ...total,
       learners: students.length,
-      started: students.filter((s) => s.lastAt !== null).length,
+      courseCompleted: students.filter(
+        (s) =>
+          allLessons.length > 0 &&
+          s.allCompletedIds.length === allLessons.length,
+      ).length,
+      unresolved: students.reduce((sum, p) => sum + p.unresolvedIds.length, 0),
+      started: students.filter(
+        (s) => s.attempts > 0 || s.completedIds.length > 0,
+      ).length,
       completed: students.filter(
         (s) => lessons.length > 0 && s.completedIds.length === lessons.length,
       ).length,
@@ -143,17 +228,26 @@ export function computeMetrics(
       questionCount: items.size,
     },
     students,
-    nodes: [...rows.values()].map(({ started, mastered, ...row }) => ({
-      ...row,
-      started: started.size,
-      mastered: mastered.size,
-    })),
+    nodes: [...rows.values()].map(
+      ({ started, mastered, unresolved, ...row }) => ({
+        ...row,
+        unresolved: unresolved.size,
+        started: started.size,
+        mastered: mastered.size,
+      }),
+    ),
     questions: [...items.values()]
       .map(({ wrongChoices, options, ...item }) => {
         const incorrect = item.firstTotal - item.firstCorrect;
         const count = Math.max(0, ...wrongChoices);
         return {
           ...item,
+          options,
+          commonMistakes: count
+            ? wrongChoices.flatMap((v, i) =>
+                v === count ? [{ index: i, option: options[i], count }] : [],
+              )
+            : [],
           incorrect,
           commonMistake: count
             ? { option: options[wrongChoices.indexOf(count)], count }

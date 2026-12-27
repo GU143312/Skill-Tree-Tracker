@@ -11,6 +11,18 @@ type Snapshot = {
   revision: number;
   createdAt: string;
 };
+type Change = { title: string; kinds: string[]; from?: number; to?: number };
+type Preview = { changes: Change[]; impact: Impact };
+const actions: Record<string, [string, string]> = {
+  reactivate: ['重新启用', 'Reactivate'],
+  retire: ['退役', 'Retire'],
+  lesson: ['标题或锁定', 'Title or lock'],
+  quiz: ['题组', 'Assessment'],
+  material: ['教材或排期', 'Content or week'],
+  layout: ['位置', 'Position'],
+  links: ['先修关系', 'Prerequisites'],
+  syllabus: ['课程安排', 'Syllabus'],
+};
 type Props = {
   http: Http;
   path: string;
@@ -23,6 +35,7 @@ export default function Versions({ http, path, busy, run, onRestore }: Props) {
   const [versions, setVersions] = useState<Snapshot[]>([]);
   const [error, setError] = useState('');
   const [name, setName] = useState('');
+  const [preview, setPreview] = useState<Preview & { version: Snapshot }>();
   const t = useText();
   useEffect(() => {
     const controller = new AbortController();
@@ -39,9 +52,19 @@ export default function Versions({ http, path, busy, run, onRestore }: Props) {
       });
     return () => controller.abort();
   }, [http, path]);
-  const restore = (version: Snapshot) =>
+  const previewRestore = (version: Snapshot) =>
     run(async () => {
-      const impact = await http<Impact>(path + '/impact');
+      setPreview(undefined);
+      const result = await http<Preview>(
+        path + '/versions/' + version.id + '/preview',
+      );
+      setPreview({ ...result, version });
+      requestAnimationFrame(() =>
+        document.getElementById('compare-restore')?.focus(),
+      );
+    });
+  const restore = ({ version, impact }: Preview & { version: Snapshot }) =>
+    run(async () => {
       if (
         !window.confirm(
           t('恢复到', 'Restore') +
@@ -52,8 +75,10 @@ export default function Versions({ http, path, busy, run, onRestore }: Props) {
         )
       )
         return;
+      setPreview(undefined);
       await http(path + '/versions/' + version.id + '/restore', 'POST', {
         expectedRevision: impact.revision,
+        impactToken: impact.impactToken,
       });
       await onRestore();
     });
@@ -101,17 +126,54 @@ export default function Versions({ http, path, busy, run, onRestore }: Props) {
         </p>
       )}
       {versions.map((version) => (
-        <article key={version.id} className="list-line row spread">
-          <div>
-            <strong>{version.name}</strong>
-            <small>
-              r{version.revision} ·{' '}
-              {new Date(version.createdAt).toLocaleString()}
-            </small>
+        <article key={version.id} className="list-line stack compact">
+          <div className="row spread">
+            <div>
+              <strong>{version.name}</strong>
+              <small>
+                r{version.revision} ·{' '}
+                {new Date(version.createdAt).toLocaleString()}
+              </small>
+            </div>
+            <button disabled={busy} onClick={() => previewRestore(version)}>
+              {t('恢复', 'Restore')}
+            </button>
           </div>
-          <button disabled={busy} onClick={() => restore(version)}>
-            {t('恢复', 'Restore')}
-          </button>
+          {preview?.version.id === version.id && (
+            <section
+              className="stack compact warning"
+              id="compare-restore"
+              tabIndex={-1}
+            >
+              <h4>{t('恢复前核对', 'Review restore')}</h4>
+              {preview.changes.length === 0 && (
+                <small>
+                  {t('结构和题组相同', 'Identical structure and assessments')}
+                </small>
+              )}
+              {preview.changes.map((change, i) => (
+                <p key={i}>
+                  <b>{change.title}</b>{' '}
+                  {change.kinds.map((k) => t(...actions[k])).join(' · ')}{' '}
+                  {change.kinds.includes('quiz') &&
+                    'v' + change.from + ' → v' + change.to}
+                </p>
+              ))}
+              <p>{impactSummary(preview.impact, t)}</p>
+              <div className="actions">
+                <button disabled={busy} onClick={() => setPreview(undefined)}>
+                  {t('取消', 'Cancel')}
+                </button>
+                <button
+                  disabled={busy}
+                  className="primary"
+                  onClick={() => restore(preview)}
+                >
+                  {t('确认恢复', 'Confirm restore')}
+                </button>
+              </div>
+            </section>
+          )}
         </article>
       ))}
     </section>

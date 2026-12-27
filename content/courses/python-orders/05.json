@@ -1,0 +1,72 @@
+{
+  "key": "orders.missing",
+  "week": 2,
+  "minutes": 30,
+  "objective": "依据字段含义选择隔离或分类，说明为什么“缺了哪一列”会影响统计结果。",
+  "input": "沿用第 02 节的 raw。本节只检查单个字段，尚不合并去重与状态规则。",
+  "example": "no_amount = raw['amount'].isna()\nquarantine = raw.loc[no_amount].copy()\nknown = raw.loc[~no_amount].copy()\nknown['region_display'] = known['region'].fillna('Unknown')\nprint(quarantine['order_id'].tolist())\nprint(known.loc[known['order_id'].isin(['O006', 'O009']),\n                ['order_id', 'region_display', 'amount']].to_string(index=False))",
+  "output": "O005 进入隔离区。O006 显示 West、0.00，O009 显示 Unknown、70.00。",
+  "task": "做三个小测试。把空金额填为 0，观察订单数如何受影响。丢掉地区为空的行，观察销售额变化。最后按字段分别处置，保留原始 region 列用于追溯。",
+  "checks": [
+    "隔离金额不详的 O005。",
+    "地区缺失的订单仍有金额和编号。",
+    "0 元的 O006 没有被删除。"
+  ],
+  "misconception": "对整张表调用 dropna 会一起丢弃缺失地区的有效销售，直接 fillna(0) 又会改变金额缺失的业务含义。",
+  "assets": [
+    "orders.csv"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "05 · 缺失值与零",
+  "description": "为金额和地区分别设定缺失处理规则，保留有意义的零值。",
+  "requires": [
+    "orders.profile"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "一笔已支付订单没有金额凭证，先把金额填为 0 再统计，会带来什么问题？",
+      "options": [
+        "一定让销售额增加",
+        "会造成同号重复",
+        "把未知金额伪装成真实零，可能多算一张有效订单",
+        "会把所有地区都变成 Unknown"
+      ],
+      "correctOptionIndex": 2,
+      "difficulty": "medium",
+      "hint": "即使合计不变，也要检查计数和平均值。",
+      "explanation": "金额缺失的记录应隔离。填零后它将进入订单数分母，可能拉低平均值。",
+      "feedback": [
+        "填入零本身不会提高总额。",
+        "金额变化不会复制订单号。",
+        "未知与已知为零在业务上不同。",
+        "按金额填充并不会更改地区列。"
+      ],
+      "reviewed": true,
+      "target": "评估零填充对分母的影响"
+    },
+    {
+      "prompt": "要单列未知地区，同时保留原始 region 列，应选哪种操作？",
+      "options": [
+        "丢弃所有地区为空的行",
+        "新增 region_display，用 region.fillna(\"Unknown\") 赋值",
+        "把所有地区改成 East",
+        "将 O009 的金额改成 0"
+      ],
+      "correctOptionIndex": 1,
+      "difficulty": "medium",
+      "hint": "需要同时满足便于分组和便于还原两个条件。",
+      "explanation": "显示列补齐缺失分组，原列留作审计。",
+      "feedback": [
+        "丢失了已支付订单。",
+        "原始证据和显示口径都保留了。",
+        "会把未知和已知地区混到一起。",
+        "金额是已知事实，不能跟着地区修改。"
+      ],
+      "reviewed": true,
+      "target": "保留缺失地区的可追溯性"
+    }
+  ]
+}

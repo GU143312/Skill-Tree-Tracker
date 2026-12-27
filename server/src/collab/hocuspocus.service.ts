@@ -25,6 +25,21 @@ export class HocusPocusService implements OnModuleInit, OnModuleDestroy {
     return this.instance;
   }
 
+  published(treeId: string, revision: number) {
+    // A teacher in the studio has no graph socket. Wake only existing viewers,
+    // who must fetch the committed graph using their own access rights.
+    try {
+      this.instance?.hocuspocus.documents
+        .get('updates:' + treeId)
+        ?.getMap<number>('changes')
+        .set('published', revision);
+    } catch {
+      this.logger.warn(
+        'Publication committed. Viewers will refresh on the next version check.',
+      );
+    }
+  }
+
   async status() {
     const enabled = Boolean(this.instance);
     const connected = enabled && (await this.prisma.ensureReady());

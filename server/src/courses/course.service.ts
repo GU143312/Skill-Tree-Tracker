@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import type { CourseUpdate } from './course-input';
 import { captureGraph } from '../tree/snapshots';
+import { inspect, materialSchema } from '../design/document';
+import { readLive } from '../design/live';
 import {
   asMetadata,
   lockGraph,
@@ -117,6 +119,8 @@ export class CourseService {
       title: string;
       description?: string;
       audience?: 'open' | 'enrolled';
+      studio?: boolean;
+      timeZone?: string;
     },
   ) {
     await this.ensureDatabaseReady();
@@ -143,6 +147,8 @@ export class CourseService {
           ownerUserId: user.userId,
           officialTreeId: tree.id,
           status: 'draft',
+          studio: params.studio ?? false,
+          ...(params.timeZone ? { timeZone: params.timeZone } : {}),
           ...(params.audience ? { audience: params.audience } : {}),
         },
       });
@@ -169,9 +175,10 @@ export class CourseService {
     await this.ensureDatabaseReady();
 
     if (this.isTeacher(user)) {
-      return this.prisma.course.findMany({
+      const courses = await this.prisma.course.findMany({
         where: { ownerUserId: user.userId },
         include: {
+          design: { select: { id: true } },
           _count: { select: { studentPermissions: true, groups: true } },
           officialTree: {
             select: {
@@ -187,6 +194,7 @@ export class CourseService {
         },
         orderBy: { createdAt: 'desc' },
       });
+      return courses.map(({ design, ...c }) => ({ ...c, hasDraft: !!design }));
     }
 
     const courses = await this.prisma.course.findMany({
@@ -251,6 +259,7 @@ export class CourseService {
         data: {
           ...details,
           audience: input.audience,
+          ...(input.timeZone ? { timeZone: input.timeZone } : {}),
           updatedAt: new Date(
             Math.max(Date.now(), latest.updatedAt.getTime() + 1),
           ),
@@ -268,27 +277,41 @@ export class CourseService {
       await lockGraph(tx, course.officialTreeId);
       const latest = await tx.course.findUnique({
         where: { id: courseId },
-        include: { officialTree: { select: { revision: true } } },
+        include: { officialTree: true, design: { select: { id: true } } },
       });
       if (!latest) throw new NotFoundException('Course not found.');
-      if (
-        status === 'published' &&
-        latest.status !== 'published' &&
-        (await tx.node.count({
-          where: { treeId: course.officialTreeId, archivedAt: null },
-        }))
-      ) {
+      if (status === 'published' && latest.status !== 'published') {
+        if (latest.design)
+          throw new ConflictException(
+            '请在课程设计中检查并发布草稿。 · Review the saved design before publication.',
+          );
+        const current = await readLive(tx, latest.officialTree, 'status');
+        if (
+          current.pending.length ||
+          inspect(current.document, current.document).some(
+            (i) => i.level === 'error',
+          )
+        )
+          throw new BadRequestException(
+            '请先补齐课节并处理发布检查。 · A non-empty, reviewed course is required.',
+          );
         await captureGraph(
           tx,
           course.officialTreeId,
           user.userId,
           'Published · ' + new Date().toISOString().slice(0, 10),
           latest.officialTree.revision,
+          false,
+          latest.officialTree.syllabus,
         );
       }
       await tx.tree.update({
         where: { id: course.officialTreeId },
-        data: { isPublic: status === 'published', revision: { increment: 1 } },
+        data: {
+          isPublic: status === 'published',
+          revision: { increment: 1 },
+          contentRevision: { increment: 1 },
+        },
       });
       return tx.course.update({
         where: { id: courseId },
@@ -368,7 +391,14 @@ export class CourseService {
           select: { userId: true },
         })) ||
         (await tx.lessonStudy.findFirst({
-          where: { node, OR: [{ bookmarked: true }, { note: { not: '' } }] },
+          where: {
+            node,
+            OR: [
+              { bookmarked: true },
+              { note: { not: '' } },
+              { checkRevision: { gt: 0 } },
+            ],
+          },
           select: { userId: true },
         })) ||
         (await tx.tree.findFirst({
@@ -470,6 +500,11 @@ export class CourseService {
         for (const n of source.nodes) {
           const metadata = { ...asMetadata(n.metadata) };
           delete metadata.status;
+          // Personal paths copy the reading and checklist only. Graded questions
+          // and earned credit stay on the official course.
+          const material = materialSchema.safeParse(metadata.lesson);
+          if (material.success)
+            metadata.lesson = { ...material.data, type: 'self' };
           const copy = await tx.node.create({
             data: {
               title: n.title,
@@ -546,7 +581,7 @@ export class CourseService {
           where: key,
           data: { canEditOfficialTree: false },
         });
-        await bumpGraph(tx, course.officialTreeId);
+        await bumpGraph(tx, course.officialTreeId, false);
         return { canEditOfficialTree: false };
       }
       // A stale permission toggle must not re-enroll someone just removed
@@ -565,7 +600,7 @@ export class CourseService {
           throw new ConflictException(
             'Enroll this student before granting access.',
           );
-        await bumpGraph(tx, course.officialTreeId);
+        await bumpGraph(tx, course.officialTreeId, false);
         return { canEditOfficialTree: true };
       }
       const saved = await tx.courseStudentPermission.upsert({
@@ -573,7 +608,7 @@ export class CourseService {
         update: { canEditOfficialTree },
         create: { ...key, canEditOfficialTree },
       });
-      await bumpGraph(tx, course.officialTreeId);
+      await bumpGraph(tx, course.officialTreeId, false);
       return saved;
     });
 

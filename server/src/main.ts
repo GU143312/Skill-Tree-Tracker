@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { HocusPocusService } from './collab/hocuspocus.service';
 import type { IncomingMessage, Server as HttpServer } from 'http';
@@ -24,7 +25,8 @@ function getHocuspocusConnectionHandler(
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.useBodyParser('json', { limit: '3mb' });
   app.enableCors();
 
   const port = Number(process.env.PORT) || 3001;
@@ -45,7 +47,7 @@ async function bootstrap() {
 
   // 将 /collab 路径的 WebSocket upgrade 请求转发给 HocusPocus
   const hocuspocus = app.get(HocusPocusService);
-  const httpServer = app.getHttpServer() as HttpServer;
+  const httpServer: HttpServer = app.getHttpServer();
   const wss = new WebSocketServer({ noServer: true });
 
   httpServer.on('upgrade', (request, socket, head) => {

@@ -23,6 +23,16 @@ describe('Graph lifecycle and retained evidence (PostgreSQL)', () => {
     expect(await ids()).not.toContain(course.id);
     await f.api(f.bob, 'get', path, undefined, 403);
     await f.api(f.bob, 'get', tree, undefined, 403);
+    await f.api(
+      f.teacher,
+      'patch',
+      path + '/status',
+      { status: 'published' },
+      400,
+    );
+    await f.api(f.teacher, 'post', tree + '/nodes', {
+      title: 'Self-guided introduction',
+    });
     await f.api(f.teacher, 'patch', path + '/status', { status: 'published' });
     expect(await ids()).toContain(course.id);
     await f.api(f.bob, 'get', tree);
@@ -137,6 +147,7 @@ describe('Graph lifecycle and retained evidence (PostgreSQL)', () => {
       draftId: draft.id,
       mode: 'replace',
       expectedRevision: appended.revision,
+      impactToken: (await f.preview()).impactToken,
     });
     expect(replaced.nodes).toHaveLength(9);
     expect(replaced.nodes.map((i) => i.id)).not.toContain(n.id);
@@ -148,7 +159,10 @@ describe('Graph lifecycle and retained evidence (PostgreSQL)', () => {
       f.teacher,
       'post',
       f.base + '/versions/' + version.id + '/restore',
-      { expectedRevision: replaced.revision },
+      {
+        expectedRevision: replaced.revision,
+        impactToken: (await f.preview()).impactToken,
+      },
     );
     const restored = await f.graph();
     expect(restored.nodes.find((a) => a.id === n.id)?.metadata.status).toBe(
@@ -159,7 +173,7 @@ describe('Graph lifecycle and retained evidence (PostgreSQL)', () => {
         .status,
     ).toBe('locked');
     expect(restored.edges).toHaveLength(before.edges.length);
-    await f.api(f.teacher, 'delete', f.base + '/nodes/' + n.id);
+    await f.retire(n);
     expect((await f.graph()).nodes.map((a) => a.id)).not.toContain(n.id);
     expect(
       await f.prisma.assessmentAttempt.count({ where: { nodeId: n.id } }),

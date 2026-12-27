@@ -12,6 +12,9 @@ export type SkillTreeGenerationMode = 'ai' | 'mock';
 export type SkillTreeNodeStatus = 'locked' | 'available' | 'mastered';
 
 export interface AssessmentQuestion {
+  choiceFeedback?: string[];
+  target?: string;
+  needsReview?: boolean;
   id: string;
   nodeId: string;
   prompt: string;
@@ -40,6 +43,7 @@ export interface AssessmentGenerationResult {
 export type AttemptStatus = 'passed' | 'failed';
 
 export interface AssessmentAnswerResult {
+  choiceFeedback?: string[];
   isCorrect: boolean;
   correctOptionIndex?: number;
   nextAction: 'unlock' | 'scaffold' | 'retry';

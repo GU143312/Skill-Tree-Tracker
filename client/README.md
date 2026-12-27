@@ -9,11 +9,14 @@ Run `npm run dev:client` from the root after setup. Vite listens on `http://127.
 | `src/App.tsx` | Session restore, retry and sign-out |
 | `src/components` | Login, course dashboard, workspace and assessment entry points |
 | `src/features/dashboard` | Shared navigation, filters, paging and responsive layout |
-| `src/features/learning` | Resume, goals, review shelf, notes and bookmarks |
-| `src/features/teaching` | Course settings, roster, classes, report filters and CSV |
+| `src/features/learning` | Weekly progress, daily activity, lesson resources, self-checks, goals, review and private notes |
+| `src/features/design` | Course kits, schedule, draft recovery, preview, validation and publication review |
+| `src/features/teaching` | Roster, settings drafts, mastery matrix, first-choice charts, class and edition filters and CSV |
 | `src/features/graph` | Authoritative graph refreshes, local moves, imports, version history and dependencies |
 | `src/features/assessment` | Quiz editing, draft review and ungraded practice |
 | `src/lib` | HTTP, language preferences and shared graph types |
+
+[Classroom guide / 课堂指南](../docs/classroom.md) · [v1.3](../docs/releases/v1.3.md)
 
 The client reads progress for the signed-in viewer. Keep private study state out of the shared Yjs change channel. See [how updates work](../docs/architecture.md#editing-and-recovery).
 

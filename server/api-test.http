@@ -17,6 +17,18 @@ Content-Type: application/json
   "password": "teacher123"
 }
 
+### Course kit catalog and teacher materials
+GET {{base}}/course-kits
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Preview the Python course kit without importing
+GET {{base}}/course-kits/python-orders
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Inspect the existing Web course without saving a design draft
+GET {{base}}/courses/course-web-dev/design
+Authorization: Bearer {{login.response.body.accessToken}}
+
 ### List my courses
 GET {{base}}/courses
 Authorization: Bearer {{login.response.body.accessToken}}
@@ -45,6 +57,14 @@ Content-Type: application/json
 
 ### Learning home and review list
 GET {{base}}/learning/overview
+Authorization: Bearer {{learner.response.body.accessToken}}
+
+### Personal calendar for this course, 7 or 28 days
+GET {{base}}/learning/trees/tree-web-dev-official/activity?days=7
+Authorization: Bearer {{learner.response.body.accessToken}}
+
+### My retired study materials
+GET {{base}}/learning/retired
 Authorization: Bearer {{learner.response.body.accessToken}}
 
 ### Questions for the first lesson

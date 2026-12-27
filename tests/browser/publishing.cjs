@@ -22,17 +22,6 @@ module.exports = async function publishing({
       (r) => r.request().method() === 'POST' && r.url().endsWith(suffix),
     );
   const view = () => request(base, undefined, student);
-  await card(t).locator('select').first().selectOption('published');
-  await card(t)
-    .locator('select')
-    .first()
-    .evaluate((e) => e.blur());
-  await t.waitForFunction(
-    (id) =>
-      document.querySelector('[data-course-id="' + id + '"] select')?.value ===
-      'published',
-    course.id,
-  );
   await open(t, true);
   await t.getByRole('button', { name: /添加节点/ }).click();
   await t.getByPlaceholder('请输入节点标题').fill('Foundations');
@@ -70,6 +59,21 @@ module.exports = async function publishing({
   ]);
   assert.equal(reply.status(), 201);
   await t.getByText(/Second exercise/).waitFor();
+  await button(t, /返回课程/).click();
+  await card(t).locator('select').first().selectOption('published');
+  await card(t)
+    .locator('select')
+    .first()
+    .evaluate((e) => e.blur());
+  await t.waitForFunction(
+    (id) =>
+      document.querySelector('[data-course-id="' + id + '"] select')?.value ===
+      'published',
+    course.id,
+  );
+  await open(t, true);
+  const foundation = (await view()).nodes[0].id;
+  await t.locator('.react-flow__node[data-id="' + foundation + '"]').click();
   const s = await enter(student);
   await open(s, false);
   const original = (await view()).nodes[0].id;
@@ -164,6 +168,11 @@ module.exports = async function publishing({
     t.locator('article').filter({ hasText: 'After review' }),
     '恢复',
   ).click();
+  await t
+    .locator('#compare-restore')
+    .getByText('Foundations', { exact: true })
+    .waitFor();
+  await button(t, '确认恢复').click();
   await node(t).waitFor();
   await node(s).waitFor();
   const restored = await view();

@@ -173,7 +173,15 @@ async function main() {
         await start();
       },
     };
-    const flows = ['graph', 'publishing', 'learning'];
+    const flows = [
+      'graph',
+      'publishing',
+      'learning',
+      'reliability',
+      'course',
+      'studio',
+      'charts',
+    ];
     const selected = process.env.BROWSER_FLOW;
     if (selected) assert(flows.includes(selected), 'Unknown browser flow');
     for (const flow of flows)

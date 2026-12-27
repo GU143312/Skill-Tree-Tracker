@@ -29,9 +29,29 @@ describe('Legacy upgrade in an isolated PostgreSQL schema', () => {
             VALUES ('version', 'migration-test', 1, 'Before', 'teacher',
               '{"nodes":[{"id":"old1","title":"Known","quizVersion":1}],"edges":[]}')`);
         }
-        await client.query(
-          readFileSync(join(root, version, 'migration.sql'), 'utf8'),
-        );
+        const sql = readFileSync(join(root, version, 'migration.sql'), 'utf8');
+        if (version === '20261227053000_content_revision') {
+          // Compare the same published course with and without an oversized
+          // legacy edition, then run the real migration on the pending draft.
+          for (const size of [40, 41]) {
+            await client.query('BEGIN');
+            await client.query('UPDATE "Node" SET "pendingVersion"=NULL');
+            await client.query(
+              `INSERT INTO "AssessmentQuestion"
+              (id,"nodeId",prompt,options,"correctOptionIndex",difficulty,status,"generationMode","createdBy","updatedAt")
+              SELECT 'extra-'||i,'old2','question '||i,'["a","b","c","d"]',0,'medium','approved','manual','review',now()
+              FROM generate_series(1,$1::int) AS i`,
+              [size],
+            );
+            await client.query(sql);
+            const migrated = await client.query(
+              'SELECT studio FROM "Course" WHERE id=\'taught\'',
+            );
+            expect(migrated.rows).toEqual([{ studio: size === 40 }]);
+            await client.query('ROLLBACK');
+          }
+        }
+        await client.query(sql);
       }
       const completions = await client.query(
         'SELECT "nodeId","userId",version FROM "LearningCompletion"',
@@ -46,6 +66,9 @@ describe('Legacy upgrade in an isolated PostgreSQL schema', () => {
         (await client.query('SELECT id FROM "Node" WHERE "pendingVersion"=2'))
           .rows,
       ).toEqual([{ id: 'old1' }]);
+      expect(
+        (await client.query('SELECT id FROM "Course" WHERE studio')).rows,
+      ).toEqual([]);
       expect(
         (
           await client.query(

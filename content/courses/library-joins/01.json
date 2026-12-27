@@ -1,0 +1,70 @@
+{
+  "key": "library.loan-join",
+  "week": 1,
+  "minutes": 35,
+  "objective": "能用主键和外键写出两个 INNER JOIN，解释为什么读者、图书各两行而输出三行。",
+  "input": "用本地 SQLite 在新建的内存或练习库中执行 library.sql。books 和 readers 各两行，loans 有三条借阅。先在纸上按编号找书与人。",
+  "example": "SELECT l.id, r.name, b.title\nFROM loans AS l\nJOIN readers AS r ON l.reader_id = r.id\nJOIN books AS b ON l.book_id = b.id\nORDER BY l.id;",
+  "output": "1 | 小林 | 城市地图\n2 | 阿宁 | 城市地图\n3 | 小林 | 观鸟笔记",
+  "task": "列出借阅编号、读者与书名。暂时只投影书名，比较加和不加 DISTINCT 的行数。额外画出三条借阅记录各自连到的两条主表记录。",
+  "checks": [
+    "三条借阅各出现一次。",
+    "第一本书出现两次，小林出现两次。",
+    "使用借阅编号排序并能解释 DISTINCT 对行数的影响。"
+  ],
+  "misconception": "读者与图书没有直接的一一对应关系。只按两张主表的编号互联会丢失中间表表达的借阅事件。",
+  "assets": [
+    "library.sql"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "01 · 把借阅记录联结成清单",
+  "description": "从三张表取出读者与书名，保留每一次借阅。",
+  "requires": [],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "三条借阅记录的外键均有效。按两个外键分别与 books、readers 做 INNER JOIN，保留借阅编号，结果有几行？",
+      "options": [
+        "2 行",
+        "3 行",
+        "4 行",
+        "7 行"
+      ],
+      "correctOptionIndex": 1,
+      "difficulty": "easy",
+      "hint": "以每次借阅为一行，主表提供名称。",
+      "explanation": "三条借阅记录各匹配一位读者和一本书，因此联结结果仍为三行。借阅编号用来区分记录和排序，联结使用的是读者编号和图书编号。",
+      "feedback": [
+        "这是每张主表的大小。",
+        "每次借阅都有唯一匹配。",
+        "这是两张主表的笛卡尔积大小。",
+        "把三张表的行数相加不等于联结。"
+      ],
+      "reviewed": true,
+      "target": "推理联结基数"
+    },
+    {
+      "prompt": "要让同一读者借不同书时都能显示，哪一组条件正确？",
+      "options": [
+        "r.id = b.id AND l.id = b.id",
+        "l.id = r.id AND l.id = b.id",
+        "l.reader_id = b.id AND l.book_id = r.id",
+        "l.reader_id = r.id AND l.book_id = b.id"
+      ],
+      "correctOptionIndex": 3,
+      "difficulty": "medium",
+      "hint": "分别把 loans 的两个外键与各自主表的主键对应。",
+      "explanation": "reader_id 指向 readers，book_id 指向 books，l.id 只标识借阅事件。",
+      "feedback": [
+        "不同实体的主键没有这种含义。",
+        "借阅编号不是图书或读者编号。",
+        "两个外键的目标颠倒了。",
+        "两侧实体均由正确外键定位。"
+      ],
+      "reviewed": true,
+      "target": "识别主外键对应关系"
+    }
+  ]
+}

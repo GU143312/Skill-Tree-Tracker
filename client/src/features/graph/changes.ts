@@ -1,7 +1,15 @@
 import { createContext, useContext, useEffect } from 'react';
 import { useText } from '../../lib/i18n';
 
-type Change = 'lesson' | 'questions' | 'note' | 'outline' | 'schedule';
+type Change =
+  | 'lesson'
+  | 'questions'
+  | 'note'
+  | 'selfCheck'
+  | 'outline'
+  | 'schedule'
+  | 'settings'
+  | 'design';
 export type Changes = Set<Change>;
 export const WorkspaceChanges = createContext<Changes | null>(null);
 

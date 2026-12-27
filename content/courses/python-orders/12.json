@@ -1,0 +1,93 @@
+{
+  "key": "orders.deliver",
+  "week": 4,
+  "minutes": 40,
+  "objective": "在新目录只靠原始文件与脚本重建明细、图表和简报依据，并按量表自查。",
+  "input": "把第 02、04、06 节以及第 07–11 节的核心步骤按顺序放入 analysis.py。第 07 和 08 节读取参考文件的行都改为读取 my-valid.csv。安装好的本地 Python 环境应包含 pandas 与 matplotlib。",
+  "example": "from pathlib import Path\nassert valid['order_id'].is_unique and len(valid) == 13\nassert int(valid['amount_cents'].sum()) == 115000\nassert sales.to_dict() == {'East': 49000, 'South': 30000,\n                           'West': 29000, 'Unknown': 7000}\nassert weekly.tolist() == [66000, 49000]\nassert sales.sum() == weekly.sum() == valid['amount_cents'].sum()\nassert Path('regions.png').stat().st_size > 0\nprint('Checks passed. Review the chart and narrative.')",
+  "output": "运行 python analysis.py 后，得到 my-valid.csv、regions.png 和核对成功消息。逐条复核简报中的数字，最后由同伴按说明重跑。",
+  "task": "下载 report.md 并填写。交付 orders.csv、analysis.py、my-valid.csv、regions.png 与一页简报，附环境版本和清洗记录。若金额对不上，先回第 09 节追查，再自评。自评目标 80 分，作品交由教师在本地课堂复核。",
+  "checks": [
+    "脚本从原始文件重跑，没有引用参考明细或本机绝对路径。",
+    "检查了总额、分组、基线与单位。",
+    "写出局限及下一步要补充的证据。",
+    "同伴能按说明独立复现。"
+  ],
+  "misconception": "测验通过和自查达到 80 分都不等同于教师验收作品。平台不接收文件、不替教师给作品打分。",
+  "assets": [
+    "orders.csv",
+    "report.md",
+    "guide.md"
+  ],
+  "rubric": [
+    {
+      "label": "清洗与边界处理，含冲突、缺失和零值",
+      "points": 30
+    },
+    {
+      "label": "分组与对账，能回查差额",
+      "points": 30
+    },
+    {
+      "label": "图表可读性、基线、单位和附表",
+      "points": 20
+    },
+    {
+      "label": "结论有证据，脚本可复现",
+      "points": 20
+    }
+  ],
+  "type": "quiz",
+  "title": "12 · 交付与复核",
+  "description": "将清洗记录、四组金额、一页简报和可重跑脚本整理为一份可复核的作品。",
+  "requires": [
+    "orders.visualize",
+    "orders.interpret"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "要证明清洗与图表可从原始文件重跑，哪种检查最可靠？",
+      "options": [
+        "提交一张已运行的截图",
+        "只读老师的 valid-orders.csv",
+        "复制已有输出后运行最后一行断言",
+        "在新目录放入原始文件和脚本，从头生成输出并核对"
+      ],
+      "correctOptionIndex": 3,
+      "difficulty": "medium",
+      "hint": "避免把上一次生成的结果误当作这一次的产物。",
+      "explanation": "干净目录可以暴露对缓存、绝对路径和参考结果的依赖。",
+      "feedback": [
+        "截图不能验证执行过程。",
+        "跳过了自己实现的清洗逻辑。",
+        "旧文件可能掩盖流程缺口。",
+        "独立重跑和核对构成复现证据。"
+      ],
+      "reviewed": true,
+      "target": "验证独立复现"
+    },
+    {
+      "prompt": "作品自检 85 分，但地区总额仍比明细少 70 元。最合理的下一步是什么？",
+      "options": [
+        "回到差异追查，核实 O009 和分组后重跑",
+        "直接声称教师已验收",
+        "删掉金额核对断言",
+        "仅把图上的标签改为 1,150"
+      ],
+      "correctOptionIndex": 0,
+      "difficulty": "hard",
+      "hint": "先修复可定位的数据不一致，再更新自检和简报。",
+      "explanation": "数值无法对账时应先检查分组是否漏计未知地区。自评分不能替代教师复核。",
+      "feedback": [
+        "从明细修正问题并更新产物。",
+        "没有教师复核依据。",
+        "隐藏了错误。",
+        "改标签无法修复计算。"
+      ],
+      "reviewed": true,
+      "target": "按核对结果修订作品"
+    }
+  ]
+}

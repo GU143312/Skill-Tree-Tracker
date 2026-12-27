@@ -122,7 +122,7 @@ describe('CourseService', () => {
         where: { ownerUserId: 'teacher-1' },
       }),
     );
-    expect(result).toEqual([transactionResult]);
+    expect(result).toEqual([{ ...transactionResult, hasDraft: false }]);
   });
 
   it('lists all public official tree courses for students', async () => {

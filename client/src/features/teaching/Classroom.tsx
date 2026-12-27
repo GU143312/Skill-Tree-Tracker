@@ -5,11 +5,15 @@ import type { CourseSummary } from '../../types/app';
 import type { OpenTree } from '../learning/types';
 import Icon from '../../components/Icon';
 import Analytics from './Analytics';
+import { stamp, type Design } from '../design/types';
 import Roster from './Roster';
 import CourseForm from './CourseForm';
+import { saveDraft } from './courseDraft';
+import { ApiError } from '../../lib/api';
 import type { Report } from './types';
 
 type Props = {
+  design: import('../design/types').OpenDesign;
   http: Http;
   course: CourseSummary;
   open: OpenTree;
@@ -19,6 +23,7 @@ type Props = {
 };
 type View = 'summary' | 'analysis' | 'roster' | 'settings';
 export default function Classroom({
+  design,
   http,
   course,
   open,
@@ -31,6 +36,7 @@ export default function Classroom({
   const [view, setView] = useState<View>('summary');
   const [group, setGroup] = useState('');
   const [version, setVersion] = useState('');
+  const [week, setWeek] = useState('');
   const [report, setReport] = useState<Report>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -52,6 +58,7 @@ export default function Classroom({
     const params = new URLSearchParams();
     if (group) params.set('groupId', group);
     if (version) params.set('snapshotId', version);
+    if (week) params.set('week', week);
     const url =
       path + '/analytics' + (params.size ? '?' + params.toString() : '');
     async function read() {
@@ -74,7 +81,7 @@ export default function Classroom({
     }
     queueMicrotask(() => void read());
     return () => abort.abort();
-  }, [path, http, group, version, reload, reloadKey]);
+  }, [path, http, group, version, week, reload, reloadKey]);
   function run(work: () => Promise<void>) {
     if (busy) return;
     setError('');
@@ -85,17 +92,49 @@ export default function Classroom({
         setMessage(t('更改已保存。', 'Changes saved.'));
         setGroup('');
         setVersion('');
+        setWeek('');
         requestReload((v) => v + 1);
         await refresh();
       })
-      .catch((e) => setError(failure(e)))
+      .catch((e) => {
+        setError(failure(e));
+        if (e instanceof ApiError && e.status === 409) void refresh();
+      })
       .finally(() => setBusy(false));
   }
   const visit = (nodeId: string) => open(course, { nodeId });
   const matches =
     report &&
     report.groupId === (group || null) &&
-    report.snapshotId === (version || null);
+    report.snapshotId === (version || null) &&
+    (report.week ?? '') === week;
+  async function revise(key: string, prompt?: string) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const route = path + '/design';
+      const state = await http<Design>(route);
+      const lesson = state.document.lessons.find((l) => l.key === key);
+      if (!lesson)
+        throw new Error(
+          t(
+            '草稿中没有该课节，请先核对设计。',
+            'This draft no longer contains that lesson. Check the design first.',
+          ),
+        );
+      if (!state.draftId)
+        await http(route, 'PATCH', {
+          ...stamp(state),
+          document: state.document,
+        });
+      design(course.id, key, prompt);
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="stack major">
       <div>
@@ -106,6 +145,9 @@ export default function Classroom({
         <div className="page-title actions spread">
           <h1>{course.title}</h1>
           <div className="actions">
+            <button onClick={() => design(course.id)}>
+              {t('课程设计', 'Design course')}
+            </button>
             <button onClick={() => open(course, { versions: true })}>
               <Icon name="clock" />
               {t('版本历史', 'Versions')}
@@ -127,9 +169,13 @@ export default function Classroom({
               setView(id);
               setError('');
               setMessage('');
+              if (!report && !loading && id !== 'settings') {
+                requestReload((v) => v + 1);
+              }
               if (id === 'roster') {
                 setGroup('');
                 setVersion('');
+                setWeek('');
               }
             }}
           >
@@ -143,13 +189,23 @@ export default function Classroom({
           <button
             onClick={() => {
               setError('');
-              setGroup('');
-              setVersion('');
               requestReload((v) => v + 1);
             }}
           >
             {t('重新加载', 'Reload')}
           </button>
+          {showAnalytics && (group || version || week) && (
+            <button
+              onClick={() => {
+                setError('');
+                setGroup('');
+                setVersion('');
+                setWeek('');
+              }}
+            >
+              {t('清空筛选', 'Clear filters')}
+            </button>
+          )}
         </div>
       )}
       {message && (
@@ -171,6 +227,7 @@ export default function Classroom({
                     ...data,
                     expectedUpdatedAt: course.updatedAt,
                   });
+                  saveDraft(course);
                 })
               }
             />
@@ -256,7 +313,10 @@ export default function Classroom({
                 <select
                   aria-label={t('课程版本', 'Course version')}
                   value={version}
-                  onChange={(e) => setVersion(e.target.value)}
+                  onChange={(e) => {
+                    setVersion(e.target.value);
+                    setWeek('');
+                  }}
                 >
                   <option value="">{t('当前内容', 'Current lessons')}</option>
                   {report.versions.map((v) => (
@@ -265,11 +325,43 @@ export default function Classroom({
                       {new Date(v.createdAt).toLocaleDateString(language)}
                     </option>
                   ))}
+                  {report.standalone?.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {t('仅此课节', 'Lesson only')} · {v.title} · v
+                      {v.quizVersion}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t('教学周', 'Week')}
+                <select
+                  aria-label={t('教学周', 'Week')}
+                  value={week}
+                  disabled={report.snapshotId !== (version || null)}
+                  onChange={(e) => setWeek(e.target.value)}
+                >
+                  <option value="">{t('全部周次', 'All weeks')}</option>
+                  {report.weeks?.map((w) => (
+                    <option key={w ?? 0} value={w ?? 'unscheduled'}>
+                      {w
+                        ? t('第 ' + w + ' 周', 'Week ' + w)
+                        : t('未排周', 'Unscheduled')}
+                    </option>
+                  ))}
                 </select>
               </label>
               {version && (
                 <span className="badge caution">
-                  {t('历史题组 · 当前班级', 'Saved edition · current roster')}
+                  {version.startsWith('lesson:')
+                    ? t(
+                        '单节历史题组 · 无课程快照',
+                        'Lesson history · no course snapshot',
+                      )
+                    : t(
+                        '历史题组 · 当前班级',
+                        'Saved edition · current roster',
+                      )}
                 </span>
               )}
             </div>
@@ -290,11 +382,13 @@ export default function Classroom({
               />
             ) : (
               <Analytics
-                key={view + group + version}
+                key={[view, group, version, week].join('|')}
                 courseId={course.id}
                 report={report}
                 questions={view === 'analysis'}
                 visit={visit}
+                revise={revise}
+                busy={busy}
               />
             ))}
         </>

@@ -83,7 +83,7 @@ export default function Practice({ http, path, items, initial }: Props) {
                   setResult(undefined);
                 }}
               />
-              {option}
+              <span style={{ whiteSpace: 'pre-wrap' }}>{option}</span>
             </label>
           ))}
           <button

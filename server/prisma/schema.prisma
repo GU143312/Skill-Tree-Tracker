@@ -16,6 +16,8 @@ model User {
   updatedAt    DateTime @updatedAt
 
   studies                  LessonStudy[]
+  studyDays                LessonDay[]
+  authoredDesigns          CourseDesign[]
   goals                    StudyGoal[]
   completions              LearningCompletion[]
   trees                    Tree[]
@@ -27,6 +29,7 @@ model User {
 
 model Tree {
   id           String   @id @default(uuid())
+  syllabus     Json?
   title        String
   description  String?
   ownerUserId  String?  @map("ownerId")
@@ -42,6 +45,7 @@ model Tree {
   updatedAt    DateTime @updatedAt
 
   revision          Int            @default(0)
+  contentRevision   Int            @default(0)
   goals             StudyGoal[]
   snapshots         TreeSnapshot[]
   nodes             Node[]
@@ -68,12 +72,32 @@ model Course {
   updatedAt      DateTime @updatedAt
 
   audience           String                    @default("open")
+  studio             Boolean                   @default(false)
+  sourceKey          String?
+  sourceVersion      String?
+  timeZone           String                    @default("Asia/Shanghai")
+  trackingSince      DateTime                  @default(now())
+  design             CourseDesign?
   groups             CourseGroup[]
   trees              Tree[]                    @relation("CourseTrees")
   studentPermissions CourseStudentPermission[]
 
+  @@unique([ownerUserId, sourceKey])
   @@index([ownerUserId, createdAt])
   @@index([status, audience, createdAt])
+}
+
+// A private working copy. The live graph changes only inside a checked publication.
+model CourseDesign {
+  id           String   @id @default(cuid())
+  courseId     String   @unique
+  course       Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  authorUserId String
+  author       User     @relation(fields: [authorUserId], references: [id], onDelete: Cascade)
+  baseRevision Int
+  revision     Int      @default(1)
+  data         Json
+  updatedAt    DateTime @updatedAt
 }
 
 model CourseGroup {
@@ -118,10 +142,12 @@ model Node {
   manualLocked        Boolean              @default(false)
   editRevision        Int                  @default(0)
   positionRevision    Int                  @default(0)
+  impactRevision      Int                  @default(0)
   quizVersion         Int                  @default(1)
   pendingVersion      Int?
   keepMastery         Boolean              @default(false)
   studies             LessonStudy[]
+  studyDays           LessonDay[]
   goals               StudyGoal[]
   completions         LearningCompletion[]
   assessmentQuestions AssessmentQuestion[]
@@ -148,29 +174,47 @@ model TreeSnapshot {
 
 model LearningCompletion {
   userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   nodeId      String
-  node        Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  node        Node      @relation(fields: [nodeId], references: [id], onDelete: Cascade)
   version     Int
   reason      String
-  completedAt DateTime @default(now())
+  completedAt DateTime  @default(now())
+  carriedFrom DateTime?
 
   @@id([userId, nodeId, version])
   @@index([nodeId, version])
 }
 
 model LessonStudy {
-  userId     String
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  nodeId     String
-  node       Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
-  note       String   @default("")
-  bookmarked Boolean  @default(false)
-  revision   Int      @default(0)
-  viewedAt   DateTime @default(now())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nodeId        String
+  node          Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  note          String   @default("")
+  bookmarked    Boolean  @default(false)
+  revision      Int      @default(0)
+  selfCheck     Json?
+  checkRevision Int      @default(0)
+  viewedAt      DateTime @default(now())
+  hasVisit      Boolean  @default(true)
 
   @@id([userId, nodeId])
   @@index([userId, viewedAt])
+  @@index([nodeId])
+}
+
+model LessonDay {
+  userId  String
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nodeId  String
+  node    Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  day     String
+  firstAt DateTime
+  lastAt  DateTime
+
+  @@id([userId, nodeId, day])
+  @@index([userId, day])
   @@index([nodeId])
 }
 
@@ -220,6 +264,8 @@ model AssessmentQuestion {
   correctOptionIndex Int
   hint               String?
   explanation        String?
+  choiceFeedback     Json?
+  learningTarget     String?
   difficulty         String
   status             String
   generationMode     String
@@ -228,10 +274,11 @@ model AssessmentQuestion {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  version    Int                 @default(1)
-  batchId    String?
-  batchIndex Int?
-  attempts   AssessmentAttempt[]
+  version        Int                 @default(1)
+  batchId        String?
+  batchIndex     Int?
+  batchSignature String?
+  attempts       AssessmentAttempt[]
 
   @@unique([nodeId, batchId, batchIndex])
   @@index([nodeId, version, status])

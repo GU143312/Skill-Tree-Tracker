@@ -1,0 +1,75 @@
+{
+  "key": "orders.reconcile",
+  "week": 3,
+  "minutes": 30,
+  "objective": "将差额转化为待验证假设，能用订单号和原始文件复核推断。",
+  "input": "使用第 07 节的 sales、第 08 节的 weekly 和 valid。下面的 missing 模拟漏掉空地区，extra 模拟重复拼入 O008。",
+  "example": "total = valid['amount_cents'].sum()\nassert sales.sum() == weekly.sum() == total\nmissing = valid.dropna(subset=['region'])\nextra = pd.concat([valid, valid.loc[valid['order_id'].eq('O008')]])\nfor table in (missing, extra):\n    print((table['amount_cents'].sum() - total) / 100)\n    print(sorted(set(valid['order_id']) - set(table['order_id'])))\n    print(table.loc[table.duplicated('order_id'), 'order_id'].tolist())",
+  "output": "第一组差额 −70，缺少 ['O009']，重复清单为空。第二组差额 +130，缺失清单为空，重复清单为 ['O008']。",
+  "task": "找同伴交换两份错误汇总。各写一条假设，用编号集合差和重复标记验证。最后写出明细、地区、周三者的核对等式，解释为什么金额相等仍需查编号。",
+  "checks": [
+    "能从 1,080 元回查缺失地区。",
+    "能从 1,280 元回查重复编号。",
+    "验证了订单号的覆盖与唯一性。"
+  ],
+  "misconception": "两个错误可能恰好抵消。总额相符只能说明金额层面的核对通过，不能证明每张订单都在正确的位置。",
+  "assets": [
+    "orders.csv",
+    "valid-orders.csv",
+    "report.md"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "09 · 追查差异",
+  "description": "用两个独立汇总和一张差异清单追踪遗漏或重复计数。",
+  "requires": [
+    "orders.group-region",
+    "orders.compare-weeks"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "地区小计为 1,080 元，周小计为 1,150 元。接下来最能验证“漏了空地区”假设的动作是什么？",
+      "options": [
+        "取两个数的平均值",
+        "把差额加到 East",
+        "按记录顺序删除最后一行",
+        "找出地区汇总漏掉的订单号，核对其地区与金额"
+      ],
+      "correctOptionIndex": 3,
+      "difficulty": "medium",
+      "hint": "要给出能被他人复查的一笔明细。",
+      "explanation": "O009 的地区为空且金额为 70 元。对照编号与原始行可以验证漏计原因。",
+      "feedback": [
+        "平均值掩盖了问题。",
+        "随意归因给 East 会歪曲分组。",
+        "与缺失地区没有必然联系。",
+        "编号和金额能验证假设。"
+      ],
+      "reviewed": true,
+      "target": "从汇总回查明细"
+    },
+    {
+      "prompt": "两份汇总金额完全相同，但其中可能存在等额漏计与重计。还要检查什么？",
+      "options": [
+        "只检查金额单位的字体",
+        "比较两表文件大小",
+        "检查订单号集合、出现次数和每单金额",
+        "保留任意一张汇总"
+      ],
+      "correctOptionIndex": 2,
+      "difficulty": "hard",
+      "hint": "相同的合计可以由不同的明细组合产生。",
+      "explanation": "逐单核对范围、次数与金额能识别抵消后的差异。",
+      "feedback": [
+        "排版无法验证数据。",
+        "相同大小的文件内容可能不同。",
+        "三项检查能定位遗漏、重复和金额错误。",
+        "会失去发现差异的机会。"
+      ],
+      "reviewed": true,
+      "target": "识别抵消错误"
+    }
+  ]
+}

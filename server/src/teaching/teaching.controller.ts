@@ -13,12 +13,14 @@ export class TeachingController {
     @Param('courseId') id: string,
     @Query('groupId') groupId?: string,
     @Query('snapshotId') snapshotId?: string,
+    @Query('week') week?: string,
   ) {
     return this.teaching.report(
       req.user!,
       id,
       groupId || undefined,
       snapshotId || undefined,
+      week || undefined,
     );
   }
 }

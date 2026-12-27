@@ -1,0 +1,72 @@
+{
+  "key": "orders.profile",
+  "week": 1,
+  "minutes": 40,
+  "objective": "在改动任何行之前量化异常，能指出每一类异常涉及的订单号。",
+  "input": "使用第 02 节的 raw。用 isna 查空白，用 duplicated 查编号重复，再单独检查文本中的 0.00。",
+  "example": "print(raw.isna().sum().to_dict())\ndupes = raw.duplicated('order_id', keep=False)\nprint(raw.loc[dupes, 'order_id'].tolist())\nprint(raw.loc[raw['amount'].eq('0.00'), 'order_id'].tolist())\nprint(raw.loc[raw.isna().any(axis=1), 'order_id'].tolist())",
+  "output": "region 与 amount 各缺 1 值。两行 O008 被标记为重复，O006 是真实零值。含空值的订单号为 O005、O009。",
+  "task": "新建异常清单。每行写订单号、字段、问题类型和暂定处理。不修改 raw。对比 duplicated 的 keep=False 与默认参数，解释为什么返回的真值数相差 1。",
+  "checks": [
+    "找到了两个不同字段的缺失值。",
+    "能区分两个重复行与一个多余副本。",
+    "没有把 O006 列为金额缺失。"
+  ],
+  "misconception": "筛选 amount 等于零看不到真正的空值。用文本查零只适用于这个样例的固定两位小数格式。",
+  "assets": [
+    "orders.csv"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "03 · 数据体检",
+  "description": "制作一张异常清单，把空值、零和重复记录分开标注。",
+  "requires": [
+    "orders.read-csv"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "对原始表执行 duplicated(\"order_id\", keep=False)，会标记多少行？",
+      "options": [
+        "0 行",
+        "1 行",
+        "2 行",
+        "17 行"
+      ],
+      "correctOptionIndex": 2,
+      "difficulty": "medium",
+      "hint": "keep=False 会标记同一重复键中的每一个成员。",
+      "explanation": "O008 在原始文件出现两次。两行都被标记，其中只有一行是多余副本。",
+      "feedback": [
+        "原表存在重复键。",
+        "这是只计算多余副本的数量。",
+        "重复组内两行都被标记。",
+        "这是不同编号的数量。"
+      ],
+      "reviewed": true,
+      "target": "区分重复组与多余行"
+    },
+    {
+      "prompt": "人工复核清单如何描述 O005、O006、O009？",
+      "options": [
+        "三笔都缺金额",
+        "O005 缺地区，O006 与 O009 都为零",
+        "O009 是唯一缺金额的订单",
+        "O005 缺金额，O006 为零，O009 缺地区"
+      ],
+      "correctOptionIndex": 3,
+      "difficulty": "easy",
+      "hint": "对照原始文件的第三、四列，区分空字段和字符 0.00。",
+      "explanation": "三笔订单暴露了三种不同情况，只有 O005 缺少金额。",
+      "feedback": [
+        "真实零和地区缺失被混为一类。",
+        "O005 空的是第四列。",
+        "O009 已知金额为 70 元。",
+        "逐列核对后可分别处置。"
+      ],
+      "reviewed": true,
+      "target": "诊断不同类型的缺失"
+    }
+  ]
+}

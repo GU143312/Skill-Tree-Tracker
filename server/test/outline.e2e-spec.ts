@@ -64,6 +64,7 @@ describe('Reviewable outline imports', () => {
       ...proposal,
       mode: 'replace',
       expectedRevision: preview.impact.revision,
+      impactToken: preview.impact.impactToken,
     };
     const actual = await f.api<Graph>(
       f.teacher,

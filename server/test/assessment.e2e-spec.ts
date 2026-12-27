@@ -339,10 +339,11 @@ describe('Assessment editions and individual progress (PostgreSQL)', () => {
     const snap = await f.api(f.teacher, 'post', f.base + '/versions', {
       name: 'Work in progress',
     });
-    await f.api(f.teacher, 'delete', f.base + '/nodes/' + n.id);
+    await f.retire(n);
     const restore = async () =>
       f.api(f.teacher, 'post', f.base + '/versions/' + snap.id + '/restore', {
         expectedRevision: (await f.graph()).revision,
+        impactToken: (await f.preview()).impactToken,
       });
     await restore();
     const review = await f.api<AssessmentQuestion[]>(

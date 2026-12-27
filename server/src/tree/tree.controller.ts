@@ -23,6 +23,7 @@ type CreateTreeBody = {
 };
 
 type ImportDraftBody = {
+  impactToken?: string;
   draftId?: string;
   edits?: unknown;
   expectedRevision?: number;
@@ -79,18 +80,28 @@ export class TreeController {
     return this.treeService.checkpoint(req.user!, id, body.name);
   }
 
+  @Get(':id/versions/:snapshotId/preview')
+  previewRestore(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Param('snapshotId') snapshotId: string,
+  ) {
+    return this.treeService.previewRestore(req.user!, id, snapshotId);
+  }
+
   @Post(':id/versions/:snapshotId/restore')
   restore(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Param('snapshotId') snapshotId: string,
-    @Body() body: { expectedRevision: number },
+    @Body() body: { expectedRevision: number; impactToken?: string },
   ) {
     return this.treeService.restore(
       req.user!,
       id,
       snapshotId,
       body.expectedRevision,
+      body.impactToken,
     );
   }
 
@@ -144,12 +155,14 @@ export class TreeController {
     @Param('id') treeId: string,
     @Param('nodeId') nodeId: string,
     @Query('revision') revision?: string,
+    @Query('impactToken') impactToken?: string,
   ): Promise<{ deletedNodeId: string }> {
     return this.treeService.deleteNode(
       req.user!,
       treeId,
       nodeId,
       revision === undefined ? undefined : Number(revision),
+      impactToken,
     );
   }
 
@@ -189,6 +202,7 @@ export class TreeController {
       body.mode ?? 'append',
       body.expectedRevision,
       body.edits,
+      body.impactToken,
     );
   }
 

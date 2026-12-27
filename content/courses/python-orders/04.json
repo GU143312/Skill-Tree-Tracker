@@ -1,0 +1,72 @@
+{
+  "key": "orders.deduplicate",
+  "week": 2,
+  "minutes": 25,
+  "objective": "先合并完全相同的行，再把同号不同内容的记录送交人工确认。",
+  "input": "第 02 节的 raw。数据只有五列，同一编号的完全相同记录视为重复导出。",
+  "example": "def deduplicate(frame):\n    unique = frame.drop_duplicates().copy()\n    conflict = unique.duplicated('order_id', keep=False)\n    return unique.loc[~conflict].copy(), unique.loc[conflict].copy()\n\norders, conflicts = deduplicate(raw)\nprint(len(orders), len(conflicts))\nassert orders['order_id'].is_unique",
+  "output": "17 0。多余的 O008 被移除，当前没有同号冲突。断言检查所有剩余编号是否唯一。",
+  "task": "另建副本，在其中追加一行与 O008 编号相同、金额为 131.00 的记录。调用 deduplicate，核对剩余 16 张订单与 2 行冲突。记录误删和重复计入分别会产生什么后果。",
+  "checks": [
+    "保留了一张 130 元的 O008。",
+    "冲突测试中两种金额都进入人工清单。",
+    "未改写 orders.csv。"
+  ],
+  "misconception": "直接对 order_id 保留第一行会在未知版本间擅自做决定。没有时间戳或来源优先级时，无法断定哪个金额更可信。",
+  "assets": [
+    "orders.csv"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "04 · 处理重复记录",
+  "description": "在订单粒度上建立唯一性检查，同时隔离内容不一致的同号订单。",
+  "requires": [
+    "orders.profile"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "一组完全相同的 130 元 O008 记录出现两次，若全部参与汇总，会多计多少元？",
+      "options": [
+        "0",
+        "130",
+        "260",
+        "65"
+      ],
+      "correctOptionIndex": 1,
+      "difficulty": "easy",
+      "hint": "对比正确口径只计一笔和错误口径计两笔。",
+      "explanation": "正确金额为 130 元，两次相加得到 260 元，多计 130 元。",
+      "feedback": [
+        "相同内容仍会被求和两次。",
+        "差额等于一个多余副本的金额。",
+        "这是双计后的金额。",
+        "重复计数与按比例分摊无关。"
+      ],
+      "reviewed": true,
+      "target": "量化重复计数影响"
+    },
+    {
+      "prompt": "用同一个订单号收到 130 元和 131 元两行，不知道哪条有效。应怎样做？",
+      "options": [
+        "把两行都隔离并请求核对",
+        "选金额较大的一行",
+        "求均值后记 130.50 元",
+        "只保留文件中第一行"
+      ],
+      "correctOptionIndex": 0,
+      "difficulty": "hard",
+      "hint": "文件行序未必表示更新时间。",
+      "explanation": "这两笔内容冲突，缺少判定依据。应保存证据并将该编号移出本轮计算。",
+      "feedback": [
+        "两种版本均可追溯，且都未影响汇总。",
+        "没有证据支持大金额。",
+        "平均值会制造一笔从未发生的订单。",
+        "文件行序无法证明真伪。"
+      ],
+      "reviewed": true,
+      "target": "处理同号冲突"
+    }
+  ]
+}

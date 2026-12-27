@@ -43,7 +43,7 @@ const report = {
   snapshotId: null,
   summary: { learners: 0, firstTotal: 0 },
 };
-function mount(role: 'teacher' | 'student') {
+function mount(role: 'teacher' | 'student', withMistakes = false) {
   let deleted = false;
   const http = vi.fn(async (path: string, method?: string) => {
     if (method === 'DELETE') {
@@ -55,12 +55,28 @@ function mount(role: 'teacher' | 'student') {
     if (path === '/learning/overview')
       return {
         ...emptyOverview,
+        mistakes: withMistakes
+          ? ['tree', 'other'].map((treeId, i) => ({
+              treeId,
+              treeTitle: i ? 'Water' : 'Gardening',
+              courseId: 'c' + i,
+              nodeId: 'node' + i,
+              title: 'Lesson ' + i,
+              questionId: 'q' + i,
+              prompt: i ? 'Which river?' : 'Which plant?',
+              failures: 1,
+              locked: false,
+              resolved: false,
+              lastWrongAt: '2026-03-10T00:00:00Z',
+            }))
+          : [],
         trees: [
           {
             treeType: 'official',
             treeId: 'tree',
             courseId: 'c',
             title: 'Gardening',
+            unresolved: withMistakes ? 1 : 0,
             next: { id: 'n1', title: 'Plants' },
           },
         ],
@@ -118,6 +134,23 @@ describe('Course dashboard roles', () => {
     mount('student');
     fireEvent.click(await screen.findByText('开始学习'));
     expect(await screen.findByText(/Workspace tree n1/)).toBeTruthy();
+  });
+  it('uses the featured course for retries while the navigation count covers every course', async () => {
+    mount('student', true);
+    const retry = await screen.findByRole('button', { name: '本课待重练 · 1' });
+    const all = screen.getByRole('button', { name: /错题本\s*2/ });
+    fireEvent.click(retry);
+    expect(await screen.findByText('Which plant?')).toBeTruthy();
+    expect(screen.queryByText('Which river?')).toBeNull();
+    expect(
+      (screen.getByLabelText('按课程筛选') as HTMLSelectElement).value,
+    ).toBe('tree');
+    fireEvent.click(all);
+    expect(await screen.findByText('Which river?')).toBeTruthy();
+    expect(screen.getByText('Which plant?')).toBeTruthy();
+    expect(
+      (screen.getByLabelText('按课程筛选') as HTMLSelectElement).value,
+    ).toBe('');
   });
   it('opens a separate personal plan', async () => {
     const http = mount('student');

@@ -3,21 +3,31 @@ import Icon from '../../components/Icon';
 import { useI18n, useText } from '../../lib/i18n';
 import { Empty, Pages, Search } from '../dashboard/Controls';
 import type { Overview, Reference } from './types';
+import { failure, type Http } from '../../lib/http';
 
 type Props = {
+  http: Http;
   mistakes: boolean;
+  initialTree?: string;
   data: Overview;
   go: (item: Reference, questionId?: string, review?: boolean) => void;
 };
-export default function ReviewShelf({ mistakes, data, go }: Props) {
+export default function ReviewShelf({
+  mistakes,
+  data,
+  go,
+  http,
+  initialTree,
+}: Props) {
   const t = useText();
   const { language } = useI18n();
   const [second, setSecond] = useState(false);
   const [search, setSearch] = useState('');
-  const [tree, setTree] = useState('');
+  const [selectedTree, setTree] = useState(initialTree ?? '');
   const [page, setPage] = useState(0);
   const available = mistakes ? data.mistakes : data.saved;
   const trees = [...new Map(available.map((m) => [m.treeId, m.treeTitle]))];
+  const tree = trees.some(([id]) => id === selectedTree) ? selectedTree : '';
   const filtered = available.filter(
     (v) =>
       ('resolved' in v ? v.resolved === second : !second || v.bookmarked) &&
@@ -51,6 +61,7 @@ export default function ReviewShelf({ mistakes, data, go }: Props) {
               )}
         </p>
       </div>
+      {!mistakes && <RetiredLessons http={http} data={data} go={go} />}
       <div className="actions spread">
         <div className="segmented" role="group">
           {[false, true].map((flag) => (
@@ -179,5 +190,80 @@ export default function ReviewShelf({ mistakes, data, go }: Props) {
         onChange={setPage}
       />
     </div>
+  );
+}
+
+type Retired = Reference & {
+  note: string;
+  bookmarked: boolean;
+  wasGoal: boolean;
+};
+function RetiredLessons({ http, go, data }: Omit<Props, 'mistakes'>) {
+  const t = useText();
+  const [items, setItems] = useState<Retired[]>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    setBusy(true);
+    setError('');
+    try {
+      setItems(await http<Retired[]>('/learning/retired'));
+    } catch (e) {
+      setError(failure(e));
+      setItems(undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details
+      className="panel"
+      onToggle={(e) => {
+        if (e.currentTarget.open) void load();
+      }}
+    >
+      <summary>{t('已退役课节的私人资料', 'My retired lessons')}</summary>
+      {busy && <p role="status">{t('正在读取…', 'Loading…')}</p>}
+      {error && (
+        <p role="alert">
+          {error}{' '}
+          <button onClick={() => void load()}>{t('重试', 'Retry')}</button>
+        </p>
+      )}
+      {!busy && !items?.length && !error && (
+        <p>
+          {t('没有已退役的学习资料。', 'No saved work from retired lessons.')}
+        </p>
+      )}
+      {!busy &&
+        items?.map((v) => {
+          const tree = data.trees.find((item) => item.treeId === v.treeId);
+          const target = tree?.next;
+          return (
+            <article key={v.nodeId} className="stack compact">
+              <h3>
+                {v.treeTitle} / {v.title}{' '}
+                {v.bookmarked && (
+                  <span className="badge">{t('已收藏', 'Bookmarked')}</span>
+                )}
+              </h3>
+              {v.note && <p className="lesson-note">{v.note}</p>}
+              {v.wasGoal && (
+                <small>
+                  {t(
+                    '原目标课节已退役，可在当前课节中重设目标。',
+                    'This goal was retired. Choose a new goal on a current lesson.',
+                  )}
+                </small>
+              )}
+              {!!tree?.total && (
+                <button onClick={() => go({ ...v, nodeId: target?.id ?? '' })}>
+                  {t('打开当前课程', 'Open current course')}
+                </button>
+              )}
+            </article>
+          );
+        })}
+    </details>
   );
 }

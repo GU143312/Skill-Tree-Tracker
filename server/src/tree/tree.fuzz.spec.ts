@@ -21,7 +21,10 @@ type FuzzPrismaMock = {
   node: {
     create: jest.Mock;
     delete: jest.Mock;
-    count: jest.Mock<Promise<number>, [{ where: { id?: { in?: string[] } } }]>;
+    findMany: jest.Mock<
+      Promise<{ id: string }[]>,
+      [{ where: { id?: { in?: string[] } } }]
+    >;
   };
   edge: {
     create: jest.Mock<Promise<EdgeRecord>, [{ data: EdgeRecord }]>;
@@ -142,8 +145,8 @@ function createFuzzHarness(nodeIds: string[]) {
     node: {
       create: jest.fn(),
       delete: jest.fn(),
-      count: jest.fn((args?: { where?: { id?: { in?: string[] } } }) =>
-        Promise.resolve(args?.where?.id?.in?.length ?? nodeIds.length),
+      findMany: jest.fn((args?: { where?: { id?: { in?: string[] } } }) =>
+        Promise.resolve((args?.where?.id?.in ?? nodeIds).map((id) => ({ id }))),
       ),
     },
     edge: {

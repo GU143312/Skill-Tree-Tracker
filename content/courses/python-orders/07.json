@@ -1,0 +1,73 @@
+{
+  "key": "orders.group-region",
+  "week": 3,
+  "minutes": 30,
+  "objective": "识别缺失地区导致的漏计，独立完成分组、小计和总额核对。",
+  "input": "下载 valid-orders.csv。已按规则筛出 13 笔有效订单，金额以分记录。可先用表格的分类汇总预测结果。",
+  "example": "import pandas as pd\nvalid = pd.read_csv('valid-orders.csv')\ngrouped = valid.assign(region=valid['region'].fillna('Unknown'))\nsales = grouped.groupby('region')['amount_cents'].sum()\nassert sales.sum() == valid['amount_cents'].sum()\nprint(sales / 100)",
+  "output": "每个地区一行，包含 Unknown。断言成功时没有额外输出。把各组金额相加，结果应与明细合计相同。",
+  "task": "5 分钟预测差额，12 分钟对比补齐地区前后的小计，8 分钟用等式核对明细与汇总，最后用 5 分钟写出被漏掉的订单号和修复理由。",
+  "checks": [
+    "保留了有效的零金额订单。",
+    "两个口径的差额可以追溯到唯一一行。",
+    "所有地区汇总与明细合计一致。"
+  ],
+  "misconception": "地区缺失不等于金额为零。若按缺失地区直接分组，部分分组工具会忽略该行。",
+  "assets": [
+    "valid-orders.csv",
+    "orders.csv"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "07 · 地区汇总",
+  "description": "按地区求和，并用订单明细验证每一分钱都被统计。",
+  "requires": [
+    "orders.valid"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "只汇总有地区名称的三组，有效金额合计多少元？",
+      "options": [
+        "1,080",
+        "1,150",
+        "1,280",
+        "1,010"
+      ],
+      "correctOptionIndex": 0,
+      "difficulty": "medium",
+      "hint": "找出地区为空的订单，再判断它是否满足有效订单条件。",
+      "explanation": "O009 已支付 70 元。漏掉它得到 490 + 300 + 290 = 1,080 元，计入 Unknown 后总额为 1,150 元。",
+      "feedback": [
+        "三组已知地区合计正确。",
+        "这是含 Unknown 的全部有效金额。",
+        "重复统计 O008 会多 130 元。",
+        "检查是否扣除了两次缺失地区金额。"
+      ],
+      "reviewed": true,
+      "target": "计算缺失分组造成的偏差"
+    },
+    {
+      "prompt": "含 Unknown 的合计是 1,280 元，比正确结果多 130 元，最先核对哪一步？",
+      "options": [
+        "删除 O006",
+        "把 O009 填为 0",
+        "查看 O008 的重复行",
+        "排除所有小额订单"
+      ],
+      "correctOptionIndex": 2,
+      "difficulty": "medium",
+      "hint": "从原表中找出金额正好等于差额且出现多次的订单。",
+      "explanation": "O008 是 130 元的重复记录。多算一条会得到 1,150 + 130 = 1,280 元。",
+      "feedback": [
+        "零金额不会改变合计。",
+        "这只能改变 70 元。",
+        "差额、订单号与重复次数都吻合。",
+        "不能为凑总额改变有效订单口径。"
+      ],
+      "reviewed": true,
+      "target": "按差额回查重复记录"
+    }
+  ]
+}

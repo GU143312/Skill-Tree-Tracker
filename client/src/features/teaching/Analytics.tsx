@@ -4,18 +4,26 @@ import { useI18n, useText } from '../../lib/i18n';
 import { Empty, Search, Pages } from '../dashboard/Controls';
 import { type Report, accuracy, percent } from './types';
 import { downloadGrades } from './csv';
+import Matrix from './Matrix';
+import QuestionChart from './QuestionChart';
+import '../learning/charts.css';
+import './analytics.css';
 
 type Props = {
   report: Report;
   questions: boolean;
   courseId: string;
   visit: (id: string) => void;
+  revise: (key: string, prompt?: string) => void;
+  busy: boolean;
 };
 export default function Analytics({
   report,
   questions,
   courseId,
   visit,
+  revise,
+  busy,
 }: Props) {
   const t = useText();
   const { language } = useI18n();
@@ -25,7 +33,7 @@ export default function Analytics({
   const [onlyPending, setOnlyPending] = useState(false);
   const { summary: s } = report;
   const active = report.students.find((p) => p.id === student);
-  const errors = report.questions.filter((q) => q.incorrect > 0);
+
   const groupNames = new Map(report.groups.map((g) => [g.id, g.name]));
   const titles = new Map(report.nodes.map((n) => [n.id, n.title]));
   const records = report.students.filter(
@@ -58,7 +66,9 @@ export default function Analytics({
             t('有作答或完成记录', 'Attempt or completion'),
           ],
           [
-            t('已完成', 'Completed'),
+            report.week
+              ? t('本周全部掌握', 'Week mastered')
+              : t('已完成', 'Completed'),
             s.completed,
             s.lessonCount + ' ' + t('个课程节点', 'course lessons'),
           ],
@@ -79,8 +89,36 @@ export default function Analytics({
           </div>
         ))}
       </section>
+      <div className="actions spread report-note">
+        <span>
+          {s.attempts} {t('次作答', 'graded attempts')} · {s.unresolved}{' '}
+          {t('项待订正', 'unresolved')}
+          {report.week
+            ? ' · ' + t('全课完成 ', 'Completed course ') + s.courseCompleted
+            : ''}
+        </span>
+        {report.generatedAt && (
+          <small>
+            {t('更新于 ', 'Updated ')}
+            {new Date(report.generatedAt).toLocaleString(language, {
+              timeZone: report.timeZone,
+            })}{' '}
+            · {report.timeZone}
+          </small>
+        )}
+      </div>
+      {!questions && (
+        <Matrix report={report} courseId={courseId} visit={visit} />
+      )}
       {questions ? (
         <>
+          <QuestionChart
+            report={report}
+            courseId={courseId}
+            revise={revise}
+            visit={visit}
+            busy={busy}
+          />
           <section className="panel stack">
             <div className="actions spread">
               <h2>{t('节点掌握情况', 'Mastery by lesson')}</h2>
@@ -122,7 +160,7 @@ export default function Analytics({
                           {n.mastered} / {s.learners}
                         </td>
                         <td>
-                          {percent(n.mastered, s.learners)}
+                          {n.started ? percent(n.mastered, s.learners) : '—'}
                           <progress
                             max={s.learners || 1}
                             value={n.mastered}
@@ -140,41 +178,6 @@ export default function Analytics({
                   </tbody>
                 </table>
               </div>
-            )}
-          </section>
-          <section className="panel stack">
-            <h2>{t('高频错题', 'Most missed questions')}</h2>
-            <small>
-              {t(
-                '按首次答错的人数排序，同一人重复作答不会重复计算。',
-                'Ranked by the number of learners who missed the first try. Retries are excluded.',
-              )}
-            </small>
-            {!errors.length ? (
-              <Empty title={t('暂无首次答错的题目', 'No first-try mistakes')} />
-            ) : (
-              errors.map((q) => (
-                <article className="problem-row" key={q.id}>
-                  <div className="stack compact fill">
-                    <small>{title(q.nodeId)}</small>
-                    <b>{q.prompt}</b>
-                    {q.commonMistake && (
-                      <p>
-                        {t('最常选错', 'Most selected distractor')} ·{' '}
-                        {q.commonMistake.option} ({q.commonMistake.count})
-                      </p>
-                    )}
-                  </div>
-                  <div>
-                    <span className="badge caution">
-                      {q.incorrect} / {q.firstTotal} {t('首次答错', 'missed')}
-                    </span>
-                    <small>
-                      {accuracy(q)} {t('首次答对', 'correct')}
-                    </small>
-                  </div>
-                </article>
-              ))
             )}
           </section>
         </>
@@ -263,8 +266,12 @@ export default function Analytics({
                       <td>{p.unresolvedIds.length}</td>
                       <td>
                         {p.lastAt
-                          ? new Date(p.lastAt).toLocaleDateString(language)
-                          : t('未开始', 'Not started')}
+                          ? new Date(p.lastAt).toLocaleDateString(language, {
+                              timeZone: report.timeZone,
+                            })
+                          : p.completedIds.length
+                            ? t('时间未知', 'Time unknown')
+                            : t('未开始', 'Not started')}
                       </td>
                     </tr>
                   ))}
@@ -306,7 +313,8 @@ export default function Analytics({
                       {title(n.id)}
                     </span>
                   ))}
-                {active.completedIds.length === s.lessonCount &&
+                {s.lessonCount > 0 &&
+                  active.completedIds.length === s.lessonCount &&
                   t('全部完成', 'All done')}
               </div>
               <h4>
@@ -322,8 +330,8 @@ export default function Analytics({
           )}
           <small>
             {t(
-              '导出包含所选班级与版本的全部学生。搜索只影响本页显示。',
-              'Export includes the selected class and edition. Search only filters this view.',
+              '导出包含所选班级、版本和周次的全部学生。搜索只影响本页显示。',
+              'Export includes the selected class, edition and week. Search only filters this view.',
             )}
           </small>
         </section>

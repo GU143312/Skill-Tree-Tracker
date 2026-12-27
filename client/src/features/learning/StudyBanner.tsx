@@ -40,7 +40,7 @@ export default function StudyBanner({
           </button>
           {pending > 0 && (
             <button className="review-now" onClick={onReview}>
-              {t('待重练', 'To retry')} · {pending}
+              {t('本课待重练', 'Retry in this course')} · {pending}
             </button>
           )}
         </div>

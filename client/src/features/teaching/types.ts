@@ -29,10 +29,21 @@ export type Person = Metrics & {
   groupId: string | null;
   enrolled: boolean;
   completedIds: string[];
+  allCompletedIds: string[];
+  attemptedIds: string[];
+  carriedIds: string[];
+  selfIds: string[];
   unresolvedIds: string[];
   lastAt: string | null;
 };
 export type Unit = Metrics & {
+  key: string;
+  week: number | null;
+  description: string;
+  requires: { id: string; title: string }[];
+  carried: number;
+  self: number;
+  unresolved: number;
   id: string;
   title: string;
   quizVersion: number;
@@ -41,6 +52,14 @@ export type Unit = Metrics & {
   mastered: number;
 };
 export type QuestionRow = Metrics & {
+  options: string[];
+  firstChoices: number[];
+  version: number;
+  correctOptionIndex: number;
+  target: string;
+  feedback: string[];
+  unresolved: number;
+  commonMistakes: { index: number; option: string; count: number }[];
   id: string;
   nodeId: string;
   prompt: string;
@@ -48,8 +67,13 @@ export type QuestionRow = Metrics & {
   commonMistake: { option: string; count: number } | null;
 };
 export type Report = {
+  generatedAt: string;
+  timeZone: string;
+  weeks: (number | null)[];
+  week: string;
   groups: Group[];
   versions: Version[];
+  standalone?: { id: string; title: string; quizVersion: number }[];
   roster: Member[];
   groupId: string | null;
   snapshotId: string | null;
@@ -60,6 +84,8 @@ export type Report = {
     learners: number;
     started: number;
     completed: number;
+    courseCompleted: number;
+    unresolved: number;
     lessonCount: number;
     questionCount: number;
   };

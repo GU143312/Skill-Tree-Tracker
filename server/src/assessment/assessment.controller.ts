@@ -28,7 +28,13 @@ import type { AuthenticatedRequest } from '../auth/auth.types';
 function parse<T>(schema: ZodType<T>, input: unknown) {
   const result = schema.safeParse(input);
   if (!result.success)
-    throw new BadRequestException(result.error.issues.map((i) => i.message));
+    throw new BadRequestException(
+      result.error.issues.map((i) =>
+        i.path[0] === 'questions' && typeof i.path[1] === 'number'
+          ? 'Question ' + (i.path[1] + 1) + ': ' + i.message
+          : i.message,
+      ),
+    );
   return result.data;
 }
 
@@ -119,6 +125,7 @@ export class AssessmentController {
         },
       ],
       data,
+      'single',
     );
     return question;
   }

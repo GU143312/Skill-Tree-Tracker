@@ -20,7 +20,7 @@ export default function Dependencies({
 }: Props) {
   const [from, setFrom] = useState('');
   const t = useText();
-  const editable = graph.accessMode === 'editable';
+  const editable = graph.accessMode === 'editable' && !graph.studio;
   const before = graph.edges.filter((e) => e.targetNodeId === lesson.id);
   const possible = graph.nodes.filter(
     (n) => n.id !== lesson.id && !before.some((e) => e.sourceNodeId === n.id),

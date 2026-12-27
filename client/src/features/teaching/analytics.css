@@ -1,0 +1,237 @@
+.matrix-panel,
+.question-chart {
+  container: analytics/inline-size;
+}
+.portal .report-note {
+  margin-block: -8px;
+  color: var(--subtle);
+  font-size: 13px;
+}
+.matrix-scroll {
+  width: 100%;
+  max-height: 56vh;
+  overflow: auto;
+}
+.matrix-scroll table {
+  border-spacing: 5px;
+  border-collapse: separate;
+  min-width: 100%;
+  text-align: center;
+}
+.matrix-scroll tr td,
+.matrix-scroll tr th {
+  padding: 1px;
+  vertical-align: middle;
+  border: 0;
+  text-align: center;
+}
+.matrix-scroll tr th {
+  min-width: 96px;
+  max-width: 150px;
+  width: 115px;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.matrix-scroll tr th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: left;
+}
+.matrix-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-bottom: 10px;
+}
+.matrix-scroll thead th:first-child {
+  z-index: 3;
+}
+.portal .matrix-panel button.heat-cell {
+  width: 100%;
+  border: 1px solid transparent;
+  display: grid;
+  min-height: 70px;
+  gap: 1px;
+  font-size: 15px;
+  padding: 8px;
+  min-width: 80px;
+}
+.portal .matrix-panel button.heat-cell small {
+  font-size: 12px;
+  color: inherit;
+}
+.portal .matrix-panel button.heat-high {
+  background: #17664e;
+  color: white;
+}
+.portal .matrix-panel button.heat-mid {
+  background: #8ccead;
+  color: #0a3c2c;
+}
+.portal .matrix-panel button.heat-low {
+  background: #d7edde;
+  color: #0c4735;
+}
+.portal .matrix-panel button.heat-zero {
+  background: #fbebd4;
+  color: #774117;
+}
+.portal .matrix-panel button.heat-none {
+  background: #f2f4f1;
+  color: #516559;
+}
+.portal
+  .matrix-panel
+  button.heat-cell:is(:hover, [aria-expanded='true'], :focus-visible) {
+  border-color: #093e2e;
+  box-shadow:
+    inset 0 0 0 2px white,
+    0 0 0 1px #093e2e;
+}
+.portal .matrix-cards {
+  display: none;
+}
+.portal .matrix-detail,
+.portal .question-chart .chart-detail {
+  background: #f4f8f4;
+  padding: 16px;
+  border-radius: 12px;
+  scroll-margin: 18px;
+}
+.people-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.people-grid section {
+  padding: 12px;
+  background: #fff;
+  border-radius: 10px;
+  overflow: auto;
+  max-height: 300px;
+}
+.people-grid h4 {
+  margin-bottom: 8px;
+}
+.matrix-person {
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+}
+.matrix-person .badge {
+  margin-left: 5px;
+}
+.portal .miss-list {
+  max-height: 520px;
+  overflow: auto;
+  padding: 3px;
+}
+.portal .miss-row {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.5fr) minmax(215px, 1fr);
+  justify-content: stretch;
+  gap: 22px;
+  padding: 15px;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  flex: none;
+}
+.portal button.miss-row[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: #f3faf5;
+}
+.miss-copy,
+.miss-count,
+.choice-split {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.wrong-bar {
+  display: block;
+  height: 9px;
+  width: 100%;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #e8ece4;
+}
+.wrong-bar i {
+  display: block;
+  height: 100%;
+  background: #b95732;
+  border-radius: 4px;
+}
+.wrong-bar .right {
+  background: var(--accent);
+}
+.question-chart .choice-split {
+  background: #fff;
+  border-radius: 10px;
+  padding: 12px;
+}
+.portal .report-scope select {
+  min-width: 0;
+  max-width: min(410px, 100%);
+}
+.portal .report-scope label {
+  max-width: 100%;
+  min-width: min(150px, 100%);
+}
+@media (max-width: 540px) {
+  .portal .report-scope label {
+    flex: 1 1 135px;
+  }
+  .portal .report-scope label:nth-child(2) {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .portal .report-scope label select {
+    width: 100%;
+  }
+}
+.portal .question-chart .table-scroll th {
+  white-space: normal;
+}
+.portal .question-chart .table-scroll button.link {
+  text-align: left;
+  white-space: normal;
+  min-width: 150px;
+}
+@container analytics (max-width:610px) {
+  .matrix-scroll {
+    display: none;
+  }
+  .portal .matrix-cards {
+    display: flex;
+    max-height: 500px;
+    overflow: auto;
+  }
+  .matrix-cards section {
+    display: grid;
+    gap: 8px;
+  }
+  .matrix-cards section > div {
+    display: grid;
+    gap: 6px;
+    grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+  }
+  .matrix-cards small {
+    margin-bottom: 3px;
+  }
+  .portal .miss-row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .portal .miss-row .badge {
+    white-space: normal;
+    max-width: 100%;
+  }
+  .people-grid {
+    grid-template-columns: 1fr;
+  }
+}

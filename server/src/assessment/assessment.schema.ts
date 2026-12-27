@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerChoices } from './quiz-integrity';
 
 export const questionDifficultySchema = z.enum(['easy', 'medium', 'hard']);
 export const assessmentLanguageSchema = z.enum(['en', 'zh']);
@@ -11,7 +12,7 @@ export const skillTreeDifficultySchema = z.enum([
 export const assessmentQuestionPayloadSchema = z
   .object({
     prompt: z.string().trim().min(1),
-    options: z.array(z.string().trim().min(1)).length(4),
+    options: answerChoices,
     correctOptionIndex: z.number().int().min(0).max(3),
     difficulty: questionDifficultySchema,
   })
@@ -95,7 +96,7 @@ export const manualAssessmentBodySchema = z
     ...editionOptions,
     ...details,
     prompt: z.string().trim().min(1),
-    options: z.array(z.string().trim().min(1)).length(4),
+    options: answerChoices,
     correctOptionIndex: z.number().int().min(0).max(3),
     difficulty: questionDifficultySchema.optional(),
     createdBy: z.string().trim().min(1).optional(),

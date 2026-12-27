@@ -10,6 +10,7 @@ import type { AuthUser } from '../auth/auth.types';
 import { PrismaService } from '../prisma.service';
 import {
   assertOwner,
+  requireDirectEditing,
   bumpGraph,
   canRead,
   checkRevision,
@@ -19,6 +20,12 @@ import {
   lockedNode,
 } from '../tree/graph-state';
 import { DraftGenerator } from './draft-generator';
+import {
+  answerChoices,
+  checkChoices,
+  requestSignature,
+} from './quiz-integrity';
+import { captureGraph, touchStudyImpact } from '../tree/snapshots';
 import type {
   AssessmentAnswerResult,
   AssessmentGenerationResult,
@@ -52,10 +59,15 @@ function view(q: Question, pending = false): AssessmentQuestion {
     id: q.id,
     nodeId: q.nodeId,
     prompt: q.prompt,
+    target: q.learningTarget || undefined,
     options: Array.isArray(q.options) ? q.options.map(String) : [],
+    needsReview: !answerChoices.safeParse(q.options).success,
     correctOptionIndex: q.correctOptionIndex,
     hint: q.hint || undefined,
     explanation: q.explanation || undefined,
+    choiceFeedback: Array.isArray(q.choiceFeedback)
+      ? q.choiceFeedback.map(String)
+      : undefined,
     difficulty: q.difficulty as QuestionDifficulty,
     status: q.status as AssessmentQuestion['status'],
     generationMode: q.generationMode as AssessmentQuestion['generationMode'],
@@ -68,12 +80,52 @@ function view(q: Question, pending = false): AssessmentQuestion {
   };
 }
 
-async function nextVersion(tx: Prisma.TransactionClient, node: Locked) {
+export async function nextVersion(
+  tx: Prisma.TransactionClient,
+  node: Pick<Locked, 'id' | 'quizVersion'>,
+) {
   const top = await tx.assessmentQuestion.aggregate({
     where: { nodeId: node.id },
     _max: { version: true },
   });
-  return Math.max(node.quizVersion, top._max.version ?? 0) + 1;
+  const lastSelf = await tx.learningCompletion.aggregate({
+    where: { nodeId: node.id },
+    _max: { version: true },
+  });
+  return (
+    Math.max(
+      node.quizVersion,
+      top._max.version ?? 0,
+      lastSelf._max.version ?? 0,
+    ) + 1
+  );
+}
+
+export async function carryCompletions(
+  tx: Prisma.TransactionClient,
+  node: Pick<Locked, 'id' | 'quizVersion'>,
+  version: number,
+) {
+  const completed = await tx.learningCompletion.findMany({
+    where: { nodeId: node.id, version: node.quizVersion },
+    select: {
+      userId: true,
+      reason: true,
+      completedAt: true,
+      carriedFrom: true,
+    },
+  });
+  if (completed.length)
+    await tx.learningCompletion.createMany({
+      data: completed.map((c) => ({
+        userId: c.userId,
+        nodeId: node.id,
+        version,
+        reason: 'carry',
+        carriedFrom: c.reason === 'carry' ? c.carriedFrom : c.completedAt,
+      })),
+      skipDuplicates: true,
+    });
 }
 
 async function publish(
@@ -82,21 +134,19 @@ async function publish(
   version: number,
   keep: boolean,
 ) {
-  if (keep && node.quizVersion !== version) {
-    const completed = await tx.learningCompletion.findMany({
-      where: { nodeId: node.id, version: node.quizVersion },
-      select: { userId: true },
-    });
-    if (completed.length)
-      await tx.learningCompletion.createMany({
-        data: completed.map((c) => ({
-          userId: c.userId,
-          nodeId: node.id,
-          version,
-          reason: 'carry',
-        })),
-        skipDuplicates: true,
-      });
+  if (node.quizVersion !== version) {
+    if (node.tree.course?.status === 'published' && node.tree.ownerUserId) {
+      await captureGraph(
+        tx,
+        node.treeId,
+        node.tree.ownerUserId,
+        'before-quiz-change',
+        node.tree.revision,
+        true,
+        node.tree.syllabus,
+      );
+    }
+    if (keep) await carryCompletions(tx, node, version);
   }
   await tx.node.update({
     where: { id: node.id },
@@ -108,14 +158,20 @@ async function publish(
 async function existingBatch(
   tx: Prisma.TransactionClient,
   nodeId: string,
+  signature: string,
   batchId?: string,
 ): Promise<Question[]> {
-  return batchId
-    ? tx.assessmentQuestion.findMany({
+  const rows = batchId
+    ? await tx.assessmentQuestion.findMany({
         where: { nodeId, batchId },
         orderBy: { batchIndex: 'asc' },
       })
     : [];
+  if (rows.some((q) => q.batchSignature !== signature))
+    throw new ConflictException(
+      'This request ID was used for different questions or settings.',
+    );
+  return rows;
 }
 
 @Injectable()
@@ -145,11 +201,22 @@ export class AssessmentService {
   async generateQuestions(
     user: AuthUser,
     params: Generation,
+    operation = 'generate',
   ): Promise<AssessmentGenerationResult> {
     const { nodeId, requestId } = params;
     const current = await this.nodeFor(user, nodeId);
     assertOwner(user, current.tree);
-    const batch = await existingBatch(this.prisma, nodeId, requestId);
+    requireDirectEditing(current.tree);
+    const signature = requestSignature(operation, {
+      ...params,
+      keepMastery: params.keepMastery ?? false,
+    });
+    const batch = await existingBatch(
+      this.prisma,
+      nodeId,
+      signature,
+      requestId,
+    );
     if (batch.length) {
       const questions = batch.map((q) =>
         view(q, q.version === current.pendingVersion),
@@ -170,7 +237,8 @@ export class AssessmentService {
     return this.prisma.$transaction(async (tx) => {
       const node = await lockedNode(tx, nodeId, user.userId);
       assertOwner(user, node.tree);
-      const replay = await existingBatch(tx, nodeId, requestId);
+      requireDirectEditing(node.tree);
+      const replay = await existingBatch(tx, nodeId, signature, requestId);
       if (replay.length)
         return {
           ...result,
@@ -183,11 +251,13 @@ export class AssessmentService {
       if (node.pendingVersion !== null)
         throw new ConflictException('An edition is already awaiting review.');
       const version = await nextVersion(tx, node);
+      result.questions.forEach((q, i) => checkChoices(q.options, i));
       const saved = await tx.assessmentQuestion.createManyAndReturn({
         data: result.questions.map((q, batchIndex) => ({
           nodeId,
           version,
           batchId: requestId,
+          batchSignature: requestId ? signature : undefined,
           batchIndex,
           prompt: q.prompt,
           options: q.options,
@@ -216,7 +286,7 @@ export class AssessmentService {
   }
 
   regenerateQuestions(user: AuthUser, params: Generation) {
-    return this.generateQuestions(user, params);
+    return this.generateQuestions(user, params, 'regenerate');
   }
 
   async listQuestionsForNode(user: AuthUser, nodeId: string) {
@@ -260,6 +330,8 @@ export class AssessmentService {
       } = dto;
       return {
         id,
+        needsReview: dto.needsReview,
+        target: dto.target,
         nodeId,
         prompt,
         options,
@@ -272,6 +344,9 @@ export class AssessmentService {
         explanation: q.attempts[0]?.isCorrect
           ? q.explanation || undefined
           : undefined,
+        choiceFeedback: q.attempts[0]?.isCorrect
+          ? dto.choiceFeedback
+          : undefined,
         passed: q.attempts[0]?.isCorrect === true,
         retry: q.attempts[0]?.isCorrect === false,
       };
@@ -283,11 +358,25 @@ export class AssessmentService {
     nodeId: string,
     items: Manual[],
     policy: Policy,
+    operation = 'batch',
   ) {
+    items.forEach((q, i) => checkChoices(q.options, i));
+    const signature = requestSignature(operation, {
+      items,
+      expectedVersion: policy.expectedVersion,
+      keepMastery: policy.keepMastery ?? false,
+      replace: policy.replace ?? false,
+    });
     return this.prisma.$transaction(async (tx) => {
       const node = await lockedNode(tx, nodeId, user.userId);
       assertOwner(user, node.tree);
-      const replay = await existingBatch(tx, nodeId, policy.requestId);
+      requireDirectEditing(node.tree);
+      const replay = await existingBatch(
+        tx,
+        nodeId,
+        signature,
+        policy.requestId,
+      );
       if (replay.length) return replay.map((q) => view(q));
       checkRevision(policy.expectedVersion, node.quizVersion);
       if (node.pendingVersion !== null)
@@ -299,6 +388,7 @@ export class AssessmentService {
         where: { ...active, status: 'approved' },
         orderBy: { createdAt: 'asc' },
       });
+      if (!policy.replace) old.forEach((q, i) => checkChoices(q.options, i));
       // Before first use, incremental authoring can retain question IDs. Once
       // an edition has evidence or a saved graph, keep its contents immutable.
       const immutable =
@@ -328,6 +418,10 @@ export class AssessmentService {
             prompt: q.prompt,
             hint: q.hint,
             explanation: q.explanation,
+            learningTarget: q.learningTarget,
+            choiceFeedback: Array.isArray(q.choiceFeedback)
+              ? q.choiceFeedback
+              : undefined,
             options: q.options as Prisma.InputJsonArray,
             correctOptionIndex: q.correctOptionIndex,
             difficulty: q.difficulty,
@@ -344,6 +438,7 @@ export class AssessmentService {
           nodeId,
           version,
           batchId: policy.requestId,
+          batchSignature: policy.requestId ? signature : undefined,
           batchIndex,
           createdBy: user.userId,
           approvedBy: user.userId,
@@ -367,6 +462,7 @@ export class AssessmentService {
     return this.prisma.$transaction(async (tx) => {
       const node = await lockedNode(tx, nodeId, user.userId);
       assertOwner(user, node.tree);
+      requireDirectEditing(node.tree);
       const q = await tx.assessmentQuestion.findFirst({
         where: { id: questionId, nodeId },
       });
@@ -405,6 +501,7 @@ export class AssessmentService {
     return this.prisma.$transaction(async (tx) => {
       const node = await lockedNode(tx, nodeId, user.userId);
       assertOwner(user, node.tree);
+      requireDirectEditing(node.tree);
       const q = await tx.assessmentQuestion.findFirst({
         where: { id: questionId, nodeId },
       });
@@ -417,6 +514,7 @@ export class AssessmentService {
         throw new ConflictException(
           'The draft changed. Review the new content before approving.',
         );
+      checkChoices(q.options);
       const approved = await tx.assessmentQuestion.update({
         where: { id: q.id },
         data: { status: 'approved', approvedBy: user.userId },
@@ -424,8 +522,14 @@ export class AssessmentService {
       const remaining = await tx.assessmentQuestion.count({
         where: { nodeId, version: q.version, status: 'draft' },
       });
-      if (remaining === 0) await publish(tx, node, q.version, node.keepMastery);
-      else await bumpGraph(tx, node.treeId);
+      if (remaining === 0) {
+        const edition = await tx.assessmentQuestion.findMany({
+          where: { nodeId, version: q.version },
+          select: { options: true },
+        });
+        edition.forEach((item, i) => checkChoices(item.options, i));
+        await publish(tx, node, q.version, node.keepMastery);
+      } else await bumpGraph(tx, node.treeId);
       return view(approved, remaining > 0);
     });
   }
@@ -434,6 +538,7 @@ export class AssessmentService {
     return this.prisma.$transaction(async (tx) => {
       const node = await lockedNode(tx, nodeId, user.userId);
       assertOwner(user, node.tree);
+      requireDirectEditing(node.tree);
       if (node.pendingVersion !== version)
         throw new ConflictException('Draft changed. Refresh to continue.');
       await tx.node.update({
@@ -486,6 +591,10 @@ export class AssessmentService {
         hint: !isCorrect && question.hint ? question.hint : undefined,
         explanation:
           isCorrect && question.explanation ? question.explanation : undefined,
+        choiceFeedback:
+          isCorrect && Array.isArray(question.choiceFeedback)
+            ? question.choiceFeedback.map(String)
+            : undefined,
         ...(user.role === 'teacher'
           ? { correctOptionIndex: question.correctOptionIndex }
           : {}),
@@ -496,6 +605,7 @@ export class AssessmentService {
         attemptId: null,
       };
       if (user.role === 'teacher') return { ...result, preview: true };
+      checkChoices(question.options);
       if (practice) {
         const completed = await tx.learningCompletion.findUnique({
           where: {
@@ -507,6 +617,8 @@ export class AssessmentService {
           },
           select: { userId: true },
         });
+        if (!completed)
+          await eligibleGraph(tx, node.treeId, nodeId, user.userId);
         if (
           !completed &&
           !(await tx.assessmentAttempt.findFirst({
@@ -542,6 +654,7 @@ export class AssessmentService {
         },
       });
       result.attemptId = attempt.id;
+      await touchStudyImpact(tx, [nodeId]);
       if (isCorrect) {
         const passed = await tx.assessmentAttempt.findMany({
           where: {

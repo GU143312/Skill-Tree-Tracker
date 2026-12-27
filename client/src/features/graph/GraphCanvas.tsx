@@ -104,7 +104,9 @@ export default function GraphCanvas({
       minZoom={0.1}
       maxZoom={2}
       nodesDraggable={!motion.busy && !disabled}
-      nodesConnectable={graph.accessMode === 'editable' && !disabled}
+      nodesConnectable={
+        graph.accessMode === 'editable' && !graph.studio && !disabled
+      }
       deleteKeyCode={null}
       selectNodesOnDrag={false}
       onNodeClick={(_, n) => select(n.id)}
@@ -131,12 +133,14 @@ export default function GraphCanvas({
         <div className="empty-canvas">
           <h2>{t('还没有节点', 'No lessons yet')}</h2>
           <p>
-            {graph.accessMode === 'editable'
-              ? t(
-                  '添加第一个学习节点，开始搭建路径。',
-                  'Add your first lesson to start a learning path.',
-                )
-              : t('课程内容即将上线。', 'Lessons will appear here.')}
+            {graph.studio && graph.accessMode === 'editable'
+              ? t('请前往课程设计添加课节。', 'Add lessons in Course design.')
+              : graph.accessMode === 'editable'
+                ? t(
+                    '添加第一个学习节点，开始搭建路径。',
+                    'Add your first lesson to start a learning path.',
+                  )
+                : t('课程内容即将上线。', 'Lessons will appear here.')}
           </p>
         </div>
       )}

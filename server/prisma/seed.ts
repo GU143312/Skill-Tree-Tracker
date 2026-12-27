@@ -1,16 +1,8 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { pgAdapter } from '../src/pg-adapter';
 import { hashPassword } from '../src/auth/auth.utils';
 
-if (!process.env.DATABASE_URL || process.env.NODE_ENV === 'production') {
-  throw new Error(
-    'Use a dedicated development or test database to seed the demo.',
-  );
-}
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
-});
 const lessons = [
   [
     'React Basics',
@@ -79,7 +71,7 @@ const lessons = [
     'A type alias',
   ],
 ] as const;
-async function seed() {
+export async function seedBase(prisma: PrismaClient) {
   await prisma.$transaction(async (tx) => {
     const teacher = await tx.user.upsert({
       where: { email: 'teacher@example.com' },
@@ -120,6 +112,7 @@ async function seed() {
         description: 'Learn React and build a searchable catalogue.',
         ownerUserId: teacher.id,
         status: 'published',
+        studio: true,
       },
     });
     await tx.tree.update({ where: { id: treeId }, data: { courseId: id } });
@@ -145,6 +138,7 @@ async function seed() {
           metadata: {
             label: title,
             subtitle: `Week ${col + 1}`,
+            week: col + 1,
             description,
             position: {
               x: 40 + col * 340,
@@ -186,9 +180,19 @@ async function seed() {
     'Demo ready. Existing courses, attempts and accounts were preserved.',
   );
 }
-seed()
-  .catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+if (require.main === module) {
+  if (!process.env.DATABASE_URL || process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Use a dedicated development or test database to seed the demo.',
+    );
+  }
+  const prisma = new PrismaClient({
+    adapter: pgAdapter({ connectionString: process.env.DATABASE_URL }),
+  });
+  seedBase(prisma)
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}

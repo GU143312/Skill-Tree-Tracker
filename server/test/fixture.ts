@@ -68,12 +68,44 @@ export async function fixture() {
       title: 'Test ' + randomUUID(),
     });
     if (status === 'draft') return created;
+    // Pre-v1.3 fixture: these tests add lessons to a legacy live course.
+    // Going through status publication now requires at least one lesson.
+    if (status === 'published') {
+      await prisma.tree.update({
+        where: { id: created.officialTreeId },
+        data: { isPublic: true },
+      });
+      return prisma.course.update({
+        where: { id: created.id },
+        data: { status },
+      });
+    }
     return api<Course>(teacher, 'patch', `/courses/${created.id}/status`, {
       status,
     });
   }
   const c = await course();
   const base = '/trees/' + c.officialTreeId;
+  const preview = (node?: Entity) =>
+    api<{ revision: number; impactToken: string }>(
+      teacher,
+      'get',
+      base + '/impact' + (node ? '?nodeId=' + node.id : ''),
+    );
+  const retire = async (node: Entity) => {
+    const impact = await preview(node);
+    return api(
+      teacher,
+      'delete',
+      base +
+        '/nodes/' +
+        node.id +
+        '?revision=' +
+        impact.revision +
+        '&impactToken=' +
+        impact.impactToken,
+    );
+  };
   const add = (title: string, manualLocked = false) =>
     api<Item>(teacher, 'post', base + '/nodes', {
       title,
@@ -129,6 +161,8 @@ export async function fixture() {
     course,
     c,
     base,
+    preview,
+    retire,
     add,
     edge,
     graph,

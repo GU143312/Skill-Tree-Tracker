@@ -60,7 +60,9 @@ jobs:
       - run: npm test
       - run: npm run test:e2e
       - run: npm run build
+      - run: npm run test:classroom
       - run: npx --no-install playwright-core install --with-deps chromium
       - run: npm run test:browser
       - run: npm run test:collab
       - run: npm run benchmark:learning
+      - run: npm run benchmark:teaching

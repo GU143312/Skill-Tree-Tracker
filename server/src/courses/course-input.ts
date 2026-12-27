@@ -4,13 +4,31 @@ import { z } from 'zod';
 const title = z.string().trim().min(1).max(160);
 const description = z.string().trim().max(4000);
 const audience = z.enum(['open', 'enrolled']);
+const timeZone = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine((value) => {
+    if (!/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(value)) return false;
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: value }).format(0);
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Choose a supported IANA time zone.');
 export const courseInput = z
   .object({
     title,
     description: description.optional(),
     audience: audience.optional(),
+    timeZone: timeZone.optional(),
   })
   .strict();
+export const createInput = courseInput.extend({
+  studio: z.boolean().optional(),
+});
 export const updateInput = courseInput.extend({
   audience,
   expectedUpdatedAt: z.iso.datetime().optional(),

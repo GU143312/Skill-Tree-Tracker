@@ -16,6 +16,9 @@ export type Lesson = {
   questionCount: number;
   completedAt: string | null;
   metadata: {
+    lesson?: import('../features/design/types').Material;
+    week?: number | null;
+    lessonOrder?: number;
     position?: Point;
     subtitle?: string;
     description?: string;
@@ -28,6 +31,7 @@ export type Dependency = {
   targetNodeId: string;
 };
 export type Graph = {
+  studio?: boolean;
   guidance?: import('../features/learning/types').Guidance;
   id: string;
   title: string;
@@ -39,6 +43,8 @@ export type Graph = {
   ownerUserId: string;
 };
 export type Impact = {
+  impactToken: string;
+  mayHideStudyData: boolean;
   revision: number;
   nodes: number;
   questions: number;
@@ -59,6 +65,7 @@ export type WorkspaceProps = {
   showVersions?: boolean;
   review?: boolean;
   onBack: () => void;
+  onDesign?: (key?: string) => void;
   onAuthError: (message: string) => void;
 };
 export const positionOf = (node: Lesson, index: number): Point =>

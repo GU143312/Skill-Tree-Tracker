@@ -98,6 +98,7 @@ export default function OutlineImport({
         edits,
         mode,
         expectedRevision: impact.revision,
+        impactToken: impact.impactToken,
       });
       await onImport();
     });
@@ -224,7 +225,10 @@ export default function OutlineImport({
             </label>
           </div>
           <label>
-            {t('额外要求（选填）', 'Optional requirements')}
+            {t(
+              '教师备忘（选填，本地模板不自动应用）',
+              'Instructor note (optional, not applied by the local template)',
+            )}
             <textarea
               rows={3}
               maxLength={1500}

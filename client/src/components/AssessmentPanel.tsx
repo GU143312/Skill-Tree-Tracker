@@ -12,7 +12,29 @@ import { useConfirmChanges } from '../features/graph/changes';
 import Practice from '../features/assessment/Practice';
 import ManualEditor from '../features/assessment/ManualEditor';
 
+function ChoiceNotes({ question: q }: { question: Question }) {
+  const t = useText();
+  if (!q.choiceFeedback?.some(Boolean)) return null;
+  return (
+    <details className="choice-notes">
+      <summary>{t('逐项解析', 'Review each choice')}</summary>
+      {q.choiceFeedback.map(
+        (line, i) =>
+          line && (
+            <p key={i}>
+              <b>
+                {'ABCD'[i]} · {q.options[i]}
+              </b>{' '}
+              — {line}
+            </p>
+          ),
+      )}
+    </details>
+  );
+}
+
 type Props = {
+  studio?: boolean;
   apiBaseUrl: string;
   authToken: string;
   currentUser: AuthUser;
@@ -38,6 +60,7 @@ export default function AssessmentPanel(props: Props) {
 }
 
 function Questions({
+  studio,
   apiBaseUrl,
   authToken,
   currentUser,
@@ -89,6 +112,9 @@ function Questions({
   }, [ready, focusQuestion, review]);
   const pending = questions.filter((q) => q.pending || q.status === 'draft');
   const mastered = !teacher && (completed || node.status === 'mastered');
+  const practiceItems = active.filter(
+    (q) => !q.needsReview && (mastered || q.passed),
+  );
   const locked = !teacher && node.status === 'locked';
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -171,8 +197,8 @@ function Questions({
         result.generationMode === 'ai'
           ? t('草稿已就绪。', 'Draft ready.')
           : t(
-              '已生成本地示例题，请审核后发布。',
-              'Local example questions are ready to review.',
+              `本地模板提供 ${result.questions.length} 道不同的示例题，备用题数设置为 ${fallback}。请逐题审核。`,
+              `Local templates supplied ${result.questions.length} distinct examples for a fallback count of ${fallback}. Review each one.`,
             ),
       );
       await afterWrite(true);
@@ -312,7 +338,12 @@ function Questions({
         setQuestions((list) =>
           list.map((x) =>
             x.id === q.id
-              ? { ...x, passed: true, explanation: result.explanation }
+              ? {
+                  ...x,
+                  passed: true,
+                  explanation: result.explanation,
+                  choiceFeedback: result.choiceFeedback,
+                }
               : x,
           ),
         );
@@ -358,6 +389,24 @@ function Questions({
             <span className="badge positive">{t('已通过', 'Passed')}</span>
           )}
         </div>
+        {q.target && (
+          <small>
+            {t('考查目标', 'Learning target')} · {q.target}
+          </small>
+        )}
+        {q.needsReview && (
+          <p className="warning">
+            {teacher
+              ? t(
+                  '此题的选项需要复核。请修订草稿或替换题组。',
+                  'Please review the options. Edit the draft or replace this set.',
+                )
+              : t(
+                  '此题正在等待教师复核。',
+                  'This question needs teacher review.',
+                )}
+          </p>
+        )}
         {retry && feedback[q.id] === undefined && (
           <p className="warning">
             {t('上次未答对，再试一次。', 'Try this question again. ')}
@@ -371,12 +420,12 @@ function Questions({
           >
             <input
               type="radio"
-              disabled={draft || busy || done}
+              disabled={draft || busy || done || q.needsReview}
               name={q.id}
               checked={selected[q.id] === index}
               onChange={() => setSelected((v) => ({ ...v, [q.id]: index }))}
             />
-            <span>{option}</span>
+            <span style={{ whiteSpace: 'pre-wrap' }}>{option}</span>
             {teacher && q.correctOptionIndex === index && (
               <strong aria-label={t('正确答案', 'Answer key')}>✓</strong>
             )}
@@ -388,7 +437,7 @@ function Questions({
               {t('修改草稿', 'Edit draft')}
             </button>
             <button
-              disabled={busy || !!editing}
+              disabled={busy || !!editing || q.needsReview}
               className="primary"
               onClick={() => approve(q)}
             >
@@ -407,7 +456,7 @@ function Questions({
         {!draft && !done && (
           <button
             className={teacher ? '' : 'primary'}
-            disabled={busy || q.status !== 'approved'}
+            disabled={busy || q.status !== 'approved' || q.needsReview}
             onClick={() => answer(q)}
           >
             {teacher
@@ -425,6 +474,7 @@ function Questions({
             {t('解析', 'Explanation')} · {q.explanation}
           </p>
         )}
+        {(done || teacher) && <ChoiceNotes question={q} />}
         {feedback[q.id] !== undefined && (
           <p role="status" className={feedback[q.id] ? 'ok' : 'warning'}>
             {feedback[q.id]
@@ -462,7 +512,14 @@ function Questions({
       )}
       {teacher && (
         <>
-          {pending.length > 0 ? (
+          {studio ? (
+            <small>
+              {t(
+                '在课程设计中修订题组。',
+                'Revise questions in Course design.',
+              )}
+            </small>
+          ) : pending.length > 0 ? (
             <div className="draft-box stack">
               <div className="row spread">
                 <b>
@@ -615,22 +672,25 @@ function Questions({
             {t('该节点已掌握，无需重复作答。', 'Mastered. No retake needed.')}
           </p>
           {active
-            .filter((q) => q.explanation && q.passed)
+            .filter(
+              (q) => (q.explanation || q.choiceFeedback?.length) && q.passed,
+            )
             .map((q) => (
               <div key={q.id} className="muted">
                 <b>{q.prompt}</b>
                 <p>{q.explanation}</p>
+                <ChoiceNotes question={q} />
               </div>
             ))}
         </>
       ) : (
         active.map((q, i) => card(q, i, false))
       )}
-      {!teacher && !locked && active.some((q) => mastered || q.passed) && (
+      {!teacher && !locked && !!practiceItems.length && (
         <Practice
           http={http}
           path={path}
-          items={active.filter((q) => mastered || q.passed)}
+          items={practiceItems}
           initial={review ? focusQuestion : undefined}
         />
       )}

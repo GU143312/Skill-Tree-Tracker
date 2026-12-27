@@ -21,16 +21,24 @@ import {
   learnerInclude,
   learningStates,
   lockGraph,
+  requireDirectEditing,
 } from './graph-state';
 import { recentLessons, recommend } from '../learning/recommendation';
 import { previewOutline, readOutline } from './outline';
 import { layoutDraft } from './layout';
-import { parseNodeInput, type NodePatch } from './node-input';
+import {
+  checkPrerequisiteWeek,
+  parseNodeInput,
+  type NodePatch,
+} from './node-input';
 import {
   archiveGraph,
   captureGraph,
   graphImpact,
   restoreGraph,
+  describeRestore,
+  touchStudyImpact,
+  verifyImpact,
 } from './snapshots';
 
 @Injectable()
@@ -91,6 +99,11 @@ export class TreeService {
         if (!canRead(user, tree))
           throw new ForbiddenException('You do not have access to this tree.');
         const states = learningStates(tree.nodes, tree.edges);
+        const order = (node: { metadata: Prisma.JsonValue }) =>
+          Number(
+            asMetadata(node.metadata).lessonOrder ?? Number.MAX_SAFE_INTEGER,
+          );
+        tree.nodes.sort((a, b) => order(a) - order(b));
         const editable = canEdit(user, tree);
         const guidance =
           user.role === 'student'
@@ -111,6 +124,7 @@ export class TreeService {
           ownerUserId: tree.ownerUserId,
           treeType: tree.treeType,
           courseId: tree.courseId,
+          studio: tree.treeType === 'official' && !!tree.course?.studio,
           isPublic: tree.isPublic,
           parentTreeId: tree.parentTreeId,
           revision: tree.revision,
@@ -159,6 +173,7 @@ export class TreeService {
     treeId: string,
     work: (tx: Prisma.TransactionClient, tree: Tree) => Promise<T>,
     expectedRevision?: number,
+    kind: 'content' | 'layout' | 'restore' | 'checkpoint' = 'content',
   ) {
     return this.prisma.$transaction(
       async (tx) => {
@@ -169,8 +184,9 @@ export class TreeService {
             'You do not have edit access to this tree.',
           );
         checkRevision(expectedRevision, tree.revision);
+        if (kind === 'content') requireDirectEditing(tree);
         const result = await work(tx, tree);
-        await bumpGraph(tx, treeId);
+        await bumpGraph(tx, treeId, kind === 'content' || kind === 'restore');
         return result;
       },
       { timeout: 15000 },
@@ -206,46 +222,85 @@ export class TreeService {
     nodeId: string,
     payload: NodePatch,
   ) {
-    return this.write(user, treeId, async (tx) => {
-      const existing = await tx.node.findFirst({
-        where: { id: nodeId, treeId, archivedAt: null },
-      });
-      if (!existing) throw new NotFoundException('Node not found.');
-      const input = parseNodeInput(payload, existing.metadata);
-      if (!input.content && !input.position)
-        throw new BadRequestException('No editable fields supplied.');
-      if (input.patch.manualLocked !== undefined && user.role !== 'teacher')
-        throw new ForbiddenException('Only teachers can lock a node.');
-      // Old clients used to send a complete, potentially stale node when moving.
-      if (
-        input.content &&
-        input.position &&
-        (input.patch.expectedEditRevision === undefined ||
-          input.patch.expectedPositionRevision === undefined)
-      )
-        throw new ConflictException(
-          'Send separate position and text updates, or provide both revisions.',
-        );
-      if (input.content)
-        checkRevision(input.patch.expectedEditRevision, existing.editRevision);
-      if (input.position)
-        checkRevision(
-          input.patch.expectedPositionRevision,
-          existing.positionRevision,
-        );
-      return tx.node.update({
-        where: { id: nodeId },
-        data: {
-          ...(input.title ? { title: input.title } : {}),
-          ...(input.patch.manualLocked !== undefined
-            ? { manualLocked: input.patch.manualLocked }
-            : {}),
-          ...(input.content ? { editRevision: { increment: 1 } } : {}),
-          ...(input.position ? { positionRevision: { increment: 1 } } : {}),
-          metadata: input.metadata,
-        },
-      });
-    });
+    const patch = parseNodeInput(payload);
+    return this.write(
+      user,
+      treeId,
+      async (tx) => {
+        const existing = await tx.node.findFirst({
+          where: { id: nodeId, treeId, archivedAt: null },
+        });
+        if (!existing) throw new NotFoundException('Node not found.');
+        const input = parseNodeInput(payload, existing.metadata);
+        if (!input.content && !input.position)
+          throw new BadRequestException('No editable fields supplied.');
+        if (input.patch.manualLocked !== undefined && user.role !== 'teacher')
+          throw new ForbiddenException('Only teachers can lock a node.');
+        // Old clients used to send a complete, potentially stale node when moving.
+        if (
+          input.content &&
+          input.position &&
+          (input.patch.expectedEditRevision === undefined ||
+            input.patch.expectedPositionRevision === undefined)
+        )
+          throw new ConflictException(
+            'Send separate position and text updates, or provide both revisions.',
+          );
+        if (input.content)
+          checkRevision(
+            input.patch.expectedEditRevision,
+            existing.editRevision,
+          );
+        if (input.position)
+          checkRevision(
+            input.patch.expectedPositionRevision,
+            existing.positionRevision,
+          );
+        const week = input.patch.metadata?.week;
+        if (
+          typeof week === 'number' &&
+          week !== asMetadata(existing.metadata).week
+        ) {
+          const links = await tx.edge.findMany({
+            where: {
+              treeId,
+              OR: [{ sourceNodeId: nodeId }, { targetNodeId: nodeId }],
+            },
+            select: {
+              sourceNodeId: true,
+              sourceNode: { select: { metadata: true } },
+              targetNode: { select: { metadata: true } },
+            },
+          });
+          for (const link of links) {
+            if (link.sourceNodeId === nodeId)
+              checkPrerequisiteWeek(
+                week,
+                asMetadata(link.targetNode.metadata).week,
+              );
+            else
+              checkPrerequisiteWeek(
+                asMetadata(link.sourceNode.metadata).week,
+                week,
+              );
+          }
+        }
+        return tx.node.update({
+          where: { id: nodeId },
+          data: {
+            ...(input.title ? { title: input.title } : {}),
+            ...(input.patch.manualLocked !== undefined
+              ? { manualLocked: input.patch.manualLocked }
+              : {}),
+            ...(input.content ? { editRevision: { increment: 1 } } : {}),
+            ...(input.position ? { positionRevision: { increment: 1 } } : {}),
+            metadata: input.metadata,
+          },
+        });
+      },
+      undefined,
+      patch.content ? 'content' : 'layout',
+    );
   }
 
   async createEdge(
@@ -263,17 +318,22 @@ export class TreeService {
         throw new BadRequestException(
           'DAG Validation Failed: Circular dependency detected.',
         );
-      const count = await tx.node.count({
+      const ends = await tx.node.findMany({
         where: {
           treeId,
           archivedAt: null,
           id: { in: [sourceNodeId, targetNodeId] },
         },
+        select: { id: true, metadata: true },
       });
-      if (count !== 2)
+      if (ends.length !== 2)
         throw new BadRequestException(
           'Cannot proceed because one or more nodes do not exist in this tree.',
         );
+      const weeks = new Map(
+        ends.map((n) => [n.id, asMetadata(n.metadata).week]),
+      );
+      checkPrerequisiteWeek(weeks.get(sourceNodeId), weeks.get(targetNodeId));
       if (await this.detectCycle(treeId, sourceNodeId, targetNodeId, tx))
         throw new BadRequestException(
           'DAG Validation Failed: Circular dependency detected.',
@@ -305,6 +365,7 @@ export class TreeService {
     treeId: string,
     nodeId: string,
     expectedRevision?: number,
+    impactToken?: string,
   ) {
     return this.write(
       user,
@@ -319,12 +380,19 @@ export class TreeService {
           throw new ForbiddenException(
             'Only the owner can retire an assessed node.',
           );
+        if (!Number.isInteger(expectedRevision))
+          throw new ConflictException(
+            'Refresh the impact before removing a lesson.',
+          );
+        verifyImpact(impact, impactToken, tree.revision);
         await captureGraph(
           tx,
           treeId,
           user.userId,
           'before-delete',
           tree.revision,
+          false,
+          tree.syllabus,
         );
         await tx.edge.deleteMany({
           where: {
@@ -369,17 +437,23 @@ export class TreeService {
         'self',
         before,
       );
+      await touchStudyImpact(tx, [nodeId]);
       return { nodeStatus: 'mastered', unlockedNodeIds };
     });
   }
 
   async impact(user: AuthUser, treeId: string, nodeId?: string) {
-    const tree = await this.access(this.prisma, user, treeId);
-    if (!canEdit(user, tree)) throw new ForbiddenException();
-    return {
-      ...(await graphImpact(this.prisma, treeId, nodeId)),
-      revision: tree.revision,
-    };
+    return this.prisma.$transaction(
+      async (tx) => {
+        const tree = await this.access(tx, user, treeId);
+        if (!canEdit(user, tree)) throw new ForbiddenException();
+        return {
+          ...(await graphImpact(tx, treeId, nodeId)),
+          revision: tree.revision,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async history(user: AuthUser, treeId: string) {
@@ -395,23 +469,55 @@ export class TreeService {
   async checkpoint(user: AuthUser, treeId: string, name: string) {
     if (typeof name !== 'string' || !name.trim())
       throw new BadRequestException('A version name is required.');
-    return this.write(user, treeId, (tx, tree) => {
-      if (user.userId !== tree.ownerUserId) throw new ForbiddenException();
-      return captureGraph(
-        tx,
-        treeId,
-        user.userId,
-        name.trim().slice(0, 100),
-        tree.revision,
-      );
-    });
+    return this.write(
+      user,
+      treeId,
+      (tx, tree) => {
+        if (user.userId !== tree.ownerUserId) throw new ForbiddenException();
+        return captureGraph(
+          tx,
+          treeId,
+          user.userId,
+          name.trim().slice(0, 100),
+          tree.revision,
+          false,
+          tree.syllabus,
+        );
+      },
+      undefined,
+      'checkpoint',
+    );
   }
 
+  async previewRestore(user: AuthUser, treeId: string, snapshotId: string) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const tree = await this.access(tx, user, treeId);
+        if (user.userId !== tree.ownerUserId) throw new ForbiddenException();
+        const changes = await describeRestore(
+          tx,
+          treeId,
+          snapshotId,
+          tree.treeType === 'official' && !!tree.course?.studio,
+          tree.syllabus,
+        );
+        return {
+          changes,
+          impact: {
+            ...(await graphImpact(tx, treeId)),
+            revision: tree.revision,
+          },
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
   async restore(
     user: AuthUser,
     treeId: string,
     snapshotId: string,
     expectedRevision: number,
+    impactToken?: string,
   ) {
     if (!Number.isInteger(expectedRevision))
       throw new BadRequestException('Revision is required.');
@@ -420,16 +526,32 @@ export class TreeService {
       treeId,
       async (tx, tree) => {
         if (user.userId !== tree.ownerUserId) throw new ForbiddenException();
+        const target = await tx.treeSnapshot.findFirst({
+          where: { treeId, id: snapshotId },
+          select: { id: true },
+        });
+        if (!target) throw new NotFoundException('Saved version not found.');
+        verifyImpact(await graphImpact(tx, treeId), impactToken, tree.revision);
         await captureGraph(
           tx,
           treeId,
           user.userId,
           'before-restore',
           tree.revision,
+          false,
+          tree.syllabus,
         );
-        await restoreGraph(tx, treeId, snapshotId);
+        const course =
+          tree.treeType === 'official' && tree.courseId
+            ? await tx.course.findUnique({
+                where: { id: tree.courseId },
+                select: { studio: true },
+              })
+            : null;
+        await restoreGraph(tx, treeId, snapshotId, !!course?.studio);
       },
       expectedRevision,
+      'restore',
     );
     return this.getTree(user, treeId);
   }
@@ -468,6 +590,7 @@ export class TreeService {
     mode: 'append' | 'replace',
     expectedRevision?: number,
     edits?: unknown,
+    impactToken?: string,
   ) {
     if (mode === 'replace' && !Number.isInteger(expectedRevision))
       throw new BadRequestException(
@@ -490,12 +613,20 @@ export class TreeService {
               })
             : [];
         const layout = layoutDraft(draft, existing);
+        if (mode === 'replace')
+          verifyImpact(
+            await graphImpact(tx, treeId),
+            impactToken,
+            tree.revision,
+          );
         await captureGraph(
           tx,
           treeId,
           user.userId,
           mode === 'replace' ? 'before-replace' : 'before-append',
           tree.revision,
+          false,
+          tree.syllabus,
         );
         if (mode === 'replace') await archiveGraph(tx, treeId);
         const ids = new Map<string, string>();
@@ -506,6 +637,7 @@ export class TreeService {
               treeId,
               metadata: {
                 label: item.title,
+                week: item.week,
                 subtitle: `Week ${item.week}`,
                 description: item.description,
                 position: item.position,

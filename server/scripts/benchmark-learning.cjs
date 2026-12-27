@@ -1,13 +1,8 @@
 // Run with a disposable local test database after building the backend.
 // Migrations and fixtures live only in the random private schema below.
-const { readFileSync, readdirSync } = require('node:fs');
-const { join } = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { isolated } = require('./test-schema.cjs');
 const { performance } = require('node:perf_hooks');
 const assert = require('node:assert/strict');
-const { Pool } = require('pg');
-const { PrismaClient } = require('@prisma/client');
-const { PrismaPg } = require('@prisma/adapter-pg');
 const { CourseService } = require('../dist/src/courses/course.service');
 const { LearningService } = require('../dist/src/learning/learning.service');
 
@@ -136,123 +131,70 @@ async function fixtures(db, from, to) {
   });
 }
 
-async function main() {
-  const url = new URL(process.env.TEST_DATABASE_URL);
-  assert(
-    ['localhost', '[::1]', '127.0.0.1'].includes(url.hostname),
-    'Use a local TEST_DATABASE_URL',
-  );
-  url.search = '';
-  const schema = 'learning_bench_' + randomUUID().replaceAll('-', '');
-  const pool = new Pool({
-    connectionString: url.href,
-    options: '-c search_path=' + schema,
+isolated(async (db, countQueries) => {
+  const catalog = new CourseService(db),
+    learning = new LearningService(db);
+  await db.user.createMany({
+    data: [
+      {
+        id: student.userId,
+        email: student.email,
+        role: 'student',
+        passwordHash: 'unused',
+        displayName: student.displayName,
+      },
+      {
+        id: ownerUserId,
+        email: 'teacher@example.test',
+        role: 'teacher',
+        passwordHash: 'unused',
+        displayName: 'Teacher',
+      },
+    ],
   });
-  let created = false,
-    db;
-  try {
-    await pool.query('CREATE SCHEMA ' + schema);
-    created = true;
-    assert.equal(
-      (await pool.query('SELECT current_schema() AS name')).rows[0].name,
-      schema,
-    );
-    const migrations = join(__dirname, '../prisma/migrations');
-    for (const version of readdirSync(migrations)
-      .filter((v) => /^\d+_/.test(v))
-      .sort()) {
-      await pool.query(
-        readFileSync(join(migrations, version, 'migration.sql'), 'utf8'),
-      );
-    }
-    db = new PrismaClient({
-      adapter: new PrismaPg(pool, { schema }),
-      log: [{ level: 'query', emit: 'event' }],
-    });
-    db.ensureReady = async () => {
-      await db.$queryRaw`SELECT 1`;
-      return true;
-    };
-    let queries = 0;
-    db.$on('query', () => queries++);
-    assert.equal(
-      (await db.$queryRaw`SELECT current_schema() AS name`)[0].name,
-      schema,
-    );
-    const catalog = new CourseService(db),
-      learning = new LearningService(db);
-    await db.user.createMany({
-      data: [
-        {
-          id: student.userId,
-          email: student.email,
-          role: 'student',
-          passwordHash: 'unused',
-          displayName: student.displayName,
-        },
-        {
-          id: ownerUserId,
-          email: 'teacher@example.test',
-          role: 'teacher',
-          passwordHash: 'unused',
-          displayName: 'Teacher',
-        },
-      ],
-    });
-    const results = [];
-    let from = 0;
-    for (const size of [10, 100]) {
-      await fixtures(db, from, size);
-      from = size;
-      const endpoints = [
-        ['baseline', () => baseline(db)],
-        ['courses', () => catalog.listCourses(student)],
-        ['overview', () => learning.overview(student)],
-      ];
-      for (const [method, call] of endpoints) {
-        const measured = [];
-        for (let i = 0; i < 9; i++) {
-          queries = 0;
-          const started = performance.now();
-          const result = await call();
-          const elapsed = performance.now() - started;
-          assert.equal((result.trees ?? result).length, size);
-          if (method === 'overview') assert.equal(result.mistakes.length, size);
-          if (i >= 2) measured.push({ queries, elapsed });
-        }
-        const times = measured.map((m) => m.elapsed).sort((a, b) => a - b);
-        const counts = measured.map((m) => m.queries);
-        assert(Math.min(...counts) > 0, 'Query events missing');
-        results.push({
-          size,
-          method,
-          sqlMin: Math.min(...counts),
-          sqlMax: Math.max(...counts),
-          medianMs: +times[3].toFixed(2),
-        });
+  const results = [];
+  let from = 0;
+  for (const size of [10, 100]) {
+    await fixtures(db, from, size);
+    from = size;
+    const endpoints = [
+      ['baseline', () => baseline(db)],
+      ['courses', () => catalog.listCourses(student)],
+      ['overview', () => learning.overview(student)],
+    ];
+    for (const [method, call] of endpoints) {
+      const measured = [];
+      for (let i = 0; i < 9; i++) {
+        const before = countQueries();
+        const started = performance.now();
+        const result = await call();
+        const elapsed = performance.now() - started;
+        assert.equal((result.trees ?? result).length, size);
+        if (method === 'overview') assert.equal(result.mistakes.length, size);
+        if (i >= 2)
+          measured.push({ queries: countQueries() - before, elapsed });
       }
-    }
-    console.table(results);
-    for (const method of ['courses', 'overview']) {
-      const [small, big] = results.filter((r) => r.method === method);
-      assert(
-        big.sqlMax <= small.sqlMax + 1,
-        method + ' query count scales with the number of courses',
-      );
-    }
-  } finally {
-    try {
-      await db?.$disconnect();
-    } finally {
-      try {
-        if (created) await pool.query('DROP SCHEMA ' + schema + ' CASCADE');
-      } finally {
-        await pool.end();
-      }
+      const times = measured.map((m) => m.elapsed).sort((a, b) => a - b);
+      const counts = measured.map((m) => m.queries);
+      assert(Math.min(...counts) > 0, 'Query events missing');
+      results.push({
+        size,
+        method,
+        sqlMin: Math.min(...counts),
+        sqlMax: Math.max(...counts),
+        medianMs: +times[3].toFixed(2),
+      });
     }
   }
-}
-main().catch((error) => {
+  console.table(results);
+  for (const method of ['courses', 'overview']) {
+    const [small, big] = results.filter((r) => r.method === method);
+    assert(
+      big.sqlMax <= small.sqlMax + 1,
+      method + ' query count scales with the number of courses',
+    );
+  }
+}).catch((error) => {
   console.error(error.message);
   process.exitCode = 1;
 });

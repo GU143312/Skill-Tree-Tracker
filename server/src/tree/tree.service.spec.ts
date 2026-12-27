@@ -22,7 +22,6 @@ describe('TreeService permissions and DAG logic', () => {
       create: jest.fn(),
       delete: jest.fn(),
       deleteMany: jest.fn(),
-      count: jest.fn(),
       findFirst: jest.fn(),
       update: jest.fn(),
     },
@@ -49,7 +48,10 @@ describe('TreeService permissions and DAG logic', () => {
     service = new TreeService(prisma as never);
     prisma.$executeRaw.mockResolvedValue(1);
     prisma.$queryRaw.mockResolvedValue([{ exists: false }]);
-    prisma.node.count.mockResolvedValue(2);
+    prisma.node.findMany.mockImplementation(
+      (query: { where?: { id?: { in?: string[] } } }) =>
+        Promise.resolve((query.where?.id?.in ?? []).map((id) => ({ id }))),
+    );
   });
 
   it('allows students to read public course trees', async () => {
@@ -281,9 +283,9 @@ describe('TreeService permissions and DAG logic', () => {
 
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-    expect(prisma.node.count).toHaveBeenCalledTimes(1);
+    expect(prisma.node.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
-      prisma.node.count.mock.invocationCallOrder[0],
+      prisma.node.findMany.mock.invocationCallOrder[0],
     );
     expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
       prisma.edge.create.mock.invocationCallOrder[0],
@@ -325,7 +327,6 @@ describe('TreeService permissions and DAG logic', () => {
       course: null,
       officialForCourse: null,
     });
-    prisma.node.count.mockResolvedValue(1);
 
     await expect(
       service.createEdge(
@@ -345,7 +346,7 @@ describe('TreeService permissions and DAG logic', () => {
   });
 
   it('blocks edge creation when one node is outside the target tree', async () => {
-    prisma.node.count.mockResolvedValueOnce(1);
+    prisma.node.findMany.mockResolvedValueOnce([{ id: 'node-a' }]);
     prisma.tree.findUnique.mockResolvedValue({
       id: 'tree-1',
       ownerUserId: 'teacher-1',

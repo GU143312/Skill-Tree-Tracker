@@ -395,7 +395,18 @@ describe('DraftGenerator', () => {
     });
 
     expect(result.generationMode).toBe('mock');
-    expect(result.questions).toHaveLength(4);
+    expect(result.questions).toHaveLength(3);
+    expect(new Set(result.questions.map((q) => q.prompt)).size).toBe(3);
+    expect(result.warning).toContain('requested 4');
+    const smaller = await service.generateQuestions({
+      nodeId: 'node-fallback-count-1',
+      nodeTitle: 'Fallback Count Node',
+      difficulty: 'medium',
+      count: 6,
+      fallbackCount: 2,
+      createdBy: 'teacher-1',
+    });
+    expect(smaller.questions).toHaveLength(2);
   });
 
   it('keeps skill tree duration and creates a connected prerequisite backbone', async () => {

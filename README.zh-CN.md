@@ -1,30 +1,31 @@
 # Skill Tree Tracker
 
-[English](README.md) · [v1.2 更新记录](docs/releases/v1.2.md) · [验收与升级](docs/verification.md) · [开发指南](docs/architecture.md)
+[English](README.md) · **简体中文** · [v1.3 更新记录](docs/releases/v1.3.md) · [课堂指南](docs/classroom.md) · [验收与升级](docs/verification.md) · [开发指南](docs/architecture.md)
 
-Skill Tree Tracker 把课程画成一棵由知识点和先修关系组成的技能树。学生选定目标，就能看到下一步学什么。教师可以编排课程、审核题目，也能从班级数据里找出学生容易卡住的地方。
+Skill Tree Tracker 是一套在本地运行的课程学习平台。学生沿着技能树查看先修关系，找到下一节能学的课。教师可以从全班最常选错的答案回到原课节，修改教材、预览并发布，原有成绩仍可追溯。
 
-![学生在 Python 数据分析技能树上查看目标路径和答错后的提示](docs/images/zh-graph.png)
+![学生已学完前两周，可以从第 07 节开始核对地区销售额](docs/images/v1.3/zh-progress.png)
 
-## v1.2 可以做什么
+[课程设计](docs/images/v1.3/zh-design.png) · [学习复盘](docs/images/v1.3/zh-activity.png) · [班级掌握矩阵](docs/images/v1.3/zh-matrix.png) · [首次错答分布](docs/images/v1.3/zh-misses.png)
 
-| 学生 | 教师 |
+## 用一个真实问题开课
+
+**v1.3** 的 Python 项目从一个问题开始，为什么按地区汇总的销售额比明细总额少了 70 元？学生用四周时间清洗 18 行合成订单，核对金额，画出地区销售图，最后交付一页分析报告。[课前指南](content/courses/python-orders/guide.md) 包含三道不计分自检题和中英文术语表。
+
+| 内置课程包 | 学生任务 |
 | --- | --- |
-| 从上次学习的位置继续，按目标查看缺少的先修节点。支持画布、键盘列表和手机阅读面板。 | 创建课程，选择向所有学生发布或仅对名单开放。按班级管理学生和目标日期。 |
-| 在错题本中重新作答。答错后可查看提示，答对后可查看解析，订正后还能继续练习，不会重复计分。 | 批量编写测验，修改生成的草稿，逐题审核后整组发布。换题时可以保留已有掌握记录或要求重答。 |
-| 收藏节点、记私人笔记，或把课程结构复制成可自行编辑的个人路径。个人路径单独记录进度。 | 按班级与课程版本查看掌握率、首次答对率、高频错题和常见错误选项，导出 UTF-8 成绩表。 |
+| [Python 数据分析实战 · 从订单到销售报告](content/courses/python-orders/) · 每周 90 分钟，共 4 周 | 从 [orders.csv](content/courses/python-orders/orders.csv) 出发，完成 12 节课和 24 道测验，交付[可复核的报告](content/courses/python-orders/report.md)。 |
+| [SQL 小实验 · 图书借阅联结](content/courses/library-joins/) · 35 分钟 | 用 [SQLite 样例](content/courses/library-joins/library.sql) 联结三张表，解释为什么两本书能对应三条借阅记录。共 1 节课、2 道题。 |
 
-[v1.1](docs/releases/v1.1.md) 已完成个人进度隔离、版本恢复和多人协作修复。课程结构由班级共享，成绩、笔记和目标按账号保存。只读学生拖动节点只影响自己的当前视图。
-
-[学习中心](docs/images/zh-learning.png) · [教学报表](docs/images/zh-teaching.png) · [手机答题](docs/images/zh-lesson.png)
+两套教材均为**简体中文**，学习和教学界面可切换中英文。学生在本机运行代码。测验掌握、项目检查清单和百分制自评分别记录，作品由教师在课堂上复核。
 
 ## 本地启动
 
-推荐使用 Node.js 24、npm 和 PostgreSQL 15。Docker Compose 可选。安装时需要取得锁文件中的依赖。前后端与本地模板都可以在不配置外部模型密钥的情况下运行。
+建议使用 Node.js 24、npm、PostgreSQL 15。Docker Compose 可选。备齐依赖和数据库后，模型密钥留空即可在本地完成核心流程。
 
-1. 在仓库根目录运行 `npm run setup`，安装根目录、服务端和客户端依赖，并生成 Prisma Client。
-2. 将 [server/.env.example](server/.env.example) 复制为 `server/.env`。已有个人配置时请保留原文件。若要使用示例配置对应的数据库，运行 `docker compose up -d db`。已有本机 PostgreSQL 时，直接将 `DATABASE_URL` 指向开发库。
-3. 等数据库就绪后，在第一个终端执行下列命令。升级已有数据库前先看[升级步骤](docs/verification.md#upgrading-an-existing-database)，真实数据无需运行两条示例初始化命令。
+1. 在仓库根目录运行 `npm run setup`，按三份锁文件安装依赖并生成 Prisma Client。
+2. 首次配置时将 [server/.env.example](server/.env.example) 复制为 `server/.env`，保留已有配置。可用 `docker compose up -d db` 启动示例数据库，或让 `DATABASE_URL` 指向本地 PostgreSQL。
+3. **已有学习数据时，请先[备份并演练升级](docs/verification.md#upgrading-an-existing-database)，跳过两条示例初始化命令。** 全新演示库就绪后，在第一个终端执行以下命令。
 
 ```sh
 npm run db:migrate
@@ -33,31 +34,39 @@ npm run db:classroom -- --zh
 npm run dev:server
 ```
 
-4. 在第二个终端运行 `npm run dev:client`，打开 [Skill Tree Tracker](http://127.0.0.1:5173)。如果无法连接，可以查看[数据库健康状态](http://127.0.0.1:3001/health)和[协作状态](http://127.0.0.1:3001/collab)。
+4. 在另一个终端运行 `npm run dev:client`，打开 [Skill Tree Tracker](http://127.0.0.1:5173)。遇到连接问题时可检查[数据库](http://127.0.0.1:3001/health)和[协作状态](http://127.0.0.1:3001/collab)。
 
-[前端默认配置](client/.env.example)指向本地 API 和同端口的 WebSocket 服务。开发模式下，空白的 `JWT_SECRET` 会使用进程级临时密钥。如果需要重启后保持登录，请在服务端配置固定且保密的密钥。
+[前端默认配置](client/.env.example)通过本机 3001 端口连接 HTTP 和 WebSocket。开发环境的 `JWT_SECRET` 留空时使用临时密钥。需要在重启后保留登录状态时，请自行设置固定的私有值。
 
-## 体验两个角色
+## 体验教师和学生两种角色
 
-`db:seed` 会创建带六个节点的 Web Development Bootcamp。可选的 `db:classroom` 再加入两门示例课程，其中 Python 数据分析包含模拟班级和学习记录。若想使用英文课程内容，请在首次创建班级时运行 `npm run db:classroom`。重复执行会保留之前的内容和学习记录。
+建议用两个独立浏览器配置分别登录。可选的 `db:seed` 会添加六节 Web 示例课和以下本地账号。也可以跳过两项示例初始化，自行注册教师和学生账号。
 
-| 本地示例账号 | 邮箱 | 密码 |
+| 角色 | 演示邮箱 | 演示密码 |
 | --- | --- | --- |
 | 教师 | `teacher@example.com` | `teacher123` |
 | 学生 | `student@example.com` | `student123` |
 
-建议在两个独立的浏览器会话里分别登录。教师打开 **Python 数据分析 → 教学管理**，初始数据应为 8 人中 7 人开始、2 人完成，31 次首次作答有 22 次正确。学生可以从错题本订正 **分组统计**，再做一次自由练习。刷新教师报表，正式作答次数只增加一次，首次答对率保持不变。
+**试教新项目。** 教师在 **课程包** 中找到《Python 数据分析实战 · 从订单到销售报告》，点击 **导入课程包**。在 **学生预览** 中检查零进度、已学完先修和模拟答错三种状态，再选 **检查并发布 → 确认发布**。再次打开同一课程包会保留本地修改。学生点 **查看官方树**，从第 01 节下载资料。到第 3 周时，在第 07 节用订单明细核对各地区的销售额。
 
-本地生成的大纲和题目供教师修改、审核。导入大纲前可以检查周次、先修关系和受影响的内容。覆盖技能树时系统会先保存版本，原有作答仍关联原节点。
+**查看已有数据的班级。** 可选的 `db:classroom` 会额外添加六节课的《Python 数据分析》和数据库示例。首次执行决定示例语言，英文示例使用 `npm run db:classroom`。重复执行保留已有内容。在 **Python 数据分析 → 教学管理** 中，模拟班初始有 **2/8 人完课、首答正确 22/31、正式提交 37 次**。演示学生订正“分组统计”后再自由练习，正式提交只增加到 38 次，首答仍为 22/31。
 
-## 目录和开发入口
+## v1.3 可以做什么
 
-| 目录 | 用途 |
+| 学生 | 教师 |
 | --- | --- |
-| [client/](client/) | React、TypeScript、Vite 和 React Flow 前端，按业务功能拆分 |
-| [server/](server/) | NestJS 接口、Prisma、PostgreSQL、Hocuspocus 和本地示例数据 |
-| [tests/browser/](tests/browser/) | 生产构建下的独立浏览器会话测试 |
-| [docs/](docs/) | [架构与接口](docs/architecture.md)、[验收与迁移](docs/verification.md)、[版本记录](docs/releases/)和[早期资料](docs/archive/) |
-| [.github/workflows/ci.yml](.github/workflows/ci.yml) | 拉取请求和主分支检查 |
+| 切换官方课程或个人路径，从周进度直达可学课节，查看还缺哪些先修。 | 从空白课程、课程包或本人已发布的课程副本开始。编排周次和课时、编辑题组、预览并核对差异。 |
+| 复盘近 7 或 28 天的学习活动。推荐卡只显示本课待重练题目，顶部错题本汇总全部课程。通过后可自由练习。 | 按班级、版本、周次查看掌握人数和首次选项分布，从错项起草修订。可导出学生成绩、掌握矩阵和选项分布三类 CSV。 |
+| 私人保存目标、笔记、收藏和自检，课节退役后仍可取回笔记。 | 处理多窗口草稿冲突，换题时选择保留掌握或要求重学。恢复前可预览差异，历史作答仍与原题关联。 |
 
-在根目录运行 `npm run lint`、`npm test` 和 `npm run build`。独立测试库、浏览器验收、协作测试和 `npm run benchmark:learning` 的运行方法见[验收指南](docs/verification.md)。这些检查不需要线上部署或真实模型。
+## 仓库结构
+
+| 目录 | 内容 |
+| --- | --- |
+| [client/](client/README.md) | React、Vite 和 React Flow。包含学习、课程设计、技能树与报表界面。 |
+| [server/](server/README.md) | NestJS、Prisma、PostgreSQL 和 Hocuspocus。另有[本地接口示例](server/api-test.http)。 |
+| [content/courses/](content/courses/) | 原创课程清单、课节、题库、合成数据和本地练习。 |
+| [tests/browser/](tests/browser/) · [tests/content/](tests/content/) | 浏览器流程和教材独立核算。 |
+| [docs/](docs/) | 课堂指南、接口、升级验收、[版本记录](docs/releases/)和[历史归档](docs/archive/)。 |
+
+在根目录执行 `npm run lint`、`npm test`、`npm run build`。配置独立测试库后，用 `npm run test:classroom` 核对模拟班数据并走完 12 节课。[验收指南](docs/verification.md)还列出了接口、浏览器、协作测试、两项性能基准和[持续集成检查](.github/workflows/ci.yml)。

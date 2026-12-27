@@ -1,0 +1,73 @@
+{
+  "key": "orders.read-csv",
+  "week": 1,
+  "minutes": 30,
+  "objective": "能解释表头、字段和数据行，读出 18 行、5 列并核对订单号。",
+  "input": "将 orders.csv 放在脚本同一目录，在该目录运行。没有 pandas 时，用表格软件导入 UTF-8 逗号分隔文件，将 order_id 指定为文本。",
+  "example": "import pandas as pd\nraw = pd.read_csv('orders.csv', dtype='string')\nprint(raw.shape)\nprint(raw.columns.tolist())\nprint(raw.loc[0, 'order_id'], raw.loc[0, 'amount'])",
+  "output": "(18, 5)。列名依次为 order_id、order_date、region、amount、status。首行 O001 120.00。",
+  "task": "在报告中列出五个字段的含义，保留金额原文供第 06 节换算为分。用表格确认最后一笔是 O017，解释为何它与总行数不同。",
+  "checks": [
+    "文件编码和分隔符正确。",
+    "未将表头计入 18 条记录。",
+    "O001 中的 O 和两个前导零都存在。"
+  ],
+  "misconception": "read_csv 负责解析文本，不会自动识别出哪一笔是同一订单的重复导出。",
+  "assets": [
+    "orders.csv",
+    "guide.md"
+  ],
+  "rubric": [],
+  "type": "quiz",
+  "title": "02 · 读取 CSV",
+  "description": "用一致的列类型读入原始表，保留订单号的文本形式。",
+  "requires": [
+    "orders.scope"
+  ],
+  "locked": false,
+  "mastery": "unset",
+  "questions": [
+    {
+      "prompt": "打开原始文件时第一行是字段名。raw.shape 应是什么？",
+      "options": [
+        "(18, 5)",
+        "(19, 5)",
+        "(17, 5)",
+        "(18, 4)"
+      ],
+      "correctOptionIndex": 0,
+      "difficulty": "easy",
+      "hint": "数据行数不包含表头，列数包含状态列。",
+      "explanation": "18 行原始记录中尚未去重，五列都应保留。",
+      "feedback": [
+        "表头被正确识别。",
+        "把表头当成了数据。",
+        "提前扣掉了重复行。",
+        "漏数了一个字段。"
+      ],
+      "reviewed": true,
+      "target": "核对文件结构"
+    },
+    {
+      "prompt": "若下次订单号变为 0007，哪种导入方式最能保留原编号？",
+      "options": [
+        "先读成整数，再转为文本",
+        "先对编号求和",
+        "读取时给 order_id 指定 string",
+        "将第一列丢弃，改用行号"
+      ],
+      "correctOptionIndex": 2,
+      "difficulty": "medium",
+      "hint": "想一想数字 7 能否唯一还原原有的位数。",
+      "explanation": "编号是标识符。读取时就指定文本类型，位数与前导零才不会丢失。",
+      "feedback": [
+        "整数已丢失前导零。",
+        "编号不表示可相加的数量。",
+        "原始字符串从导入起就被保留。",
+        "行号无法识别重复导出的同一订单。"
+      ],
+      "reviewed": true,
+      "target": "保留文本主键"
+    }
+  ]
+}

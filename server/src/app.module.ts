@@ -20,11 +20,14 @@ import { RosterController } from './courses/roster.controller';
 import { LearningController } from './learning/learning.controller';
 import { LearningService } from './learning/learning.service';
 import { DemoSeedService } from './demo-seed.service';
+import { DesignController } from './design/design.controller';
+import { DesignService } from './design/design.service';
 
 //NestJS应用的根模块
 @Module({
   imports: [],
   controllers: [
+    DesignController,
     AppController,
     HealthController,
     TreeController,
@@ -37,6 +40,7 @@ import { DemoSeedService } from './demo-seed.service';
     CollabController,
   ],
   providers: [
+    DesignService,
     AppService,
     PrismaService,
     TreeService,
